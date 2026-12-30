@@ -49,7 +49,6 @@ class Numbers:
                     raise ChainDown("This Stellar server keeps no history to count.")
                 start = health["oldestLedger"] + 20  # the oldest ones are about to go
                 page = await self._chain.call("getEvents", {**where, "startLedger": start, "pagination": {"limit": 1000}})
-                self._from = time.strftime("%Y-%m-%d", time.gmtime(int(page["oldestLedgerCloseTime"])))
             else:
                 page = await self._chain.call("getEvents", {**where, "pagination": {"cursor": self._cursor, "limit": 1000}})
             for event in page["events"]:
@@ -62,6 +61,7 @@ class Numbers:
         if event["id"] in self._seen:
             return
         self._seen.add(event["id"])
+        self._from = self._from or event["ledgerClosedAt"]  # they come in order
         topics = [scval.to_native(t) for t in event["topic"]]
         kind = topics[0]
         if kind not in KINDS:
@@ -73,8 +73,15 @@ class Numbers:
             self._buyers.add(who)
         if kind == "delivered" or kind == "left":
             return
+        # One transaction, one line: a purchase, and how many earlier buyers it paid back.
+        line = next((e for e in self._last if e["tx"] == event["txHash"]), None)
+        if line:
+            line["paid_back"] += kind == "paid_back"
+            line["people"] += kind == line["what"]
+            return
         data = scval.to_native(event["value"])
         amount = data.get("each", data.get("amount", data.get("most")))
         self._last.append({"what": kind, "who": who, "amount": str(amount), "number": data.get("number"),
-                           "at": event["ledgerClosedAt"], "tx": event["txHash"]})
+                           "at": event["ledgerClosedAt"], "tx": event["txHash"],
+                           "paid_back": int(kind == "paid_back"), "people": 1})
         del self._last[:-8]

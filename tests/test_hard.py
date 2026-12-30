@@ -286,7 +286,7 @@ def test_the_numbers_are_counted_once_from_the_ledger():
     def event(i, kind, buyer, **data):
         topic = [scval.to_symbol(kind), scval.to_bytes(b"i" * 32)] + ([scval.to_address(buyer)] if buyer else [])
         value = scval.to_map({scval.to_symbol(k): v for k, v in data.items()})
-        return {"id": f"{i}", "topic": [t.to_xdr() for t in topic], "value": value.to_xdr(), "ledgerClosedAt": "2026-12-30T10:00:00Z", "txHash": "ab"}
+        return {"id": f"{i}", "topic": [t.to_xdr() for t in topic], "value": value.to_xdr(), "ledgerClosedAt": "2026-12-30T10:00:00Z", "txHash": f"tx{i // 4}"}
     first = [event(1, "bought", who[0], number=scval.to_uint32(1), each=scval.to_int128(100)), event(2, "joined", who[1], most=scval.to_int128(50))]
     second = [first[1], event(3, "bought", who[1], number=scval.to_uint32(2), each=scval.to_int128(50)),
               event(4, "paid_back", who[0], amount=scval.to_int128(50)), event(5, "delivered", None, paid=scval.to_int128(1))]
@@ -312,6 +312,6 @@ def test_the_numbers_are_counted_once_from_the_ledger():
             said = await n.now()
             n._read = -99
             assert (said["purchases"], said["buyers"], said["items"], said["joined"], said["paid_back"], said["refunded"]) == (2, 2, 1, 1, 1, 0)
-        assert [e["what"] for e in said["latest"]] == ["paid_back", "bought", "joined", "bought"]
-        assert said["latest"][1]["amount"] == "50" and said["latest"][0]["who"] == who[0]
+        assert [(e["what"], e["amount"], e["people"], e["paid_back"]) for e in said["latest"]] == [("paid_back", "50", 1, 1), ("bought", "100", 2, 0)]
+        assert said["since"] == "2026-12-30T10:00:00Z"
     asyncio.run(story())

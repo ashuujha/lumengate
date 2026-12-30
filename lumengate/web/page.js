@@ -17,14 +17,18 @@
     const n = await fetch(`${data.root}/lumengate/numbers`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!n?.purchases) return;
     for (const k of ["purchases", "buyers", "paid_back", "joined", "refunded"]) $(`n-${k}`).textContent = n[k].toLocaleString("en-US");
-    $("n-since").textContent = `Since ${new Date(n.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, or as far back as Stellar's test server remembers.`;
-    const words = { bought: (e) => `Purchase, buyer number ${e.number}`, joined: () => "Joined a group", paid_back: () => "Money back to an earlier buyer", refunded: () => "Full refund" };
+    $("n-since").textContent = `From ${new Date(n.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })} until now. Stellar's test server remembers about a week.`;
+    const earlier = (k) => (k === 1 ? "an earlier buyer" : `${k} earlier buyers`);
+    const words = { bought: (e) => (e.people > 1 ? `A group of ${e.people} bought together` : `Buyer number ${e.number} paid`) + (e.paid_back ? `, and ${earlier(e.paid_back)} got money back` : ""),
+      joined: () => "Somebody joined a group", paid_back: (e) => `${earlier(e.paid_back)[0].toUpperCase()}${earlier(e.paid_back).slice(1)} collected money`,
+      refunded: (e) => (e.people === 1 ? "One buyer got everything back" : `${e.people} buyers got everything back`) };
     const ago = (t) => { const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
     $("n-latest").replaceChildren(...n.latest.slice(0, 6).map((e) => make("tr", {}, make("td", {}, make("strong", { textContent: words[e.what](e) })),
       make("td", { className: "n", textContent: money(e.amount) }), make("td", { className: "n soft", textContent: ago(e.at) }),
       make("td", {}, make("a", { href: `${data.explorer}/tx/${e.tx}`, target: "_blank", rel: "noopener", textContent: "Check it" })))));
     $("n-contract").href = `${data.explorer}/contract/${n.contract}`;
     $("numbers").hidden = false;
+    if (location.hash === "#numbers") $("numbers").scrollIntoView();
   }
 
   function example() {
