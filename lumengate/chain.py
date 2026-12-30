@@ -173,12 +173,13 @@ class Chain:
     async def _send(self, who: Keypair, function: str, args: list) -> str:
         sequence = await self._sequence(who.public_key)
         simulated = await self._simulate(Account(who.public_key, sequence), function, args)
+        data = _with_room(simulated["transactionData"])
         builder = self._build(Account(who.public_key, sequence), function, args,
-                              fee=int(simulated["minResourceFee"]) + 10_000)
+                              fee=data.resource_fee.int64 + 10_000)
         operation = builder.operations[0]
         operation.auth = [xdr.SorobanAuthorizationEntry.from_xdr(a)
                           for a in simulated["results"][0].get("auth") or []]
-        builder.set_soroban_data(simulated["transactionData"])
+        builder.set_soroban_data(data)
         envelope = builder.build()
         envelope.sign(who)
         name = envelope.hash_hex()
@@ -200,6 +201,18 @@ class Chain:
                               + (f" ({done['why']})" if "why" in done else ""))
             await asyncio.sleep(min(0.2 * (attempt + 1), 1))
         raise ChainDown(f"No word yet about transaction {name}. It may still go through.")
+
+
+def _with_room(text: str) -> xdr.SorobanTransactionData:
+    """Somebody can buy between our simulation and our payment. Then the contract also
+    has to send us change, which the simulation did not count. This leaves room for it."""
+    data = xdr.SorobanTransactionData.from_xdr(text)
+    r = data.resources
+    r.instructions = xdr.Uint32(r.instructions.uint32 * 5 // 4 + 5_000_000)
+    r.disk_read_bytes = xdr.Uint32(r.disk_read_bytes.uint32 + 1_000)
+    r.write_bytes = xdr.Uint32(r.write_bytes.uint32 + 1_000)
+    data.resource_fee = xdr.Int64(data.resource_fee.int64 * 5 // 4 + 150_000)
+    return data
 
 
 def _reason(error: str) -> str:

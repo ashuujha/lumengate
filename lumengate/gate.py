@@ -207,7 +207,7 @@ class Lumengate:
         return {
             "x402Version": 2,
             "error": "Payment required",
-            "resource": {"url": self._origin(request) + resource, "description": self.name,
+            "resource": {"url": self._origin(request) + resource, "description": self._title(request.app, resource),
                          "mimeType": (kept[0] if kept else None) or "application/json"},
             "accepts": [{
                 "scheme": "equal-share",
@@ -226,6 +226,10 @@ class Lumengate:
                 },
             }],
         }
+
+    def _title(self, app: FastAPI, resource: str) -> str:
+        found = self._find(app, resource)
+        return found[1]["title"] if found else self.name
 
     def _origin(self, request: Request) -> str:
         return self.origin or f"{request.url.scheme}://{request.headers.get('host', '')}"

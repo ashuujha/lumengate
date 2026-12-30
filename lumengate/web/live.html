@@ -1,1 +1,31 @@
-<!doctype html><script type="application/json">__DATA__</script><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumengate live</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+</head>
+<body class="dark">
+<main class="live" data-page="live">
+  <aside>
+    <h1 id="title"></h1>
+    <a class="qr" id="qr" style="display:block" aria-label="Open the page that this code points to"></a>
+    <p class="say">Scan it and buy it. No wallet, no app.</p>
+    <p class="soft" id="url" style="overflow-wrap:anywhere;margin-top:6px;font-size:.92rem"></p>
+  </aside>
+  <div>
+    <p class="soft" id="chart-title"></p>
+    <p class="big" id="number"></p>
+    <p class="say" id="say"></p>
+    <div id="chart" style="margin-top:22px"></div>
+    <div class="pair" id="robots" hidden><button id="one">Send in a test buyer</button><button id="more" class="quiet">Send in 5</button></div>
+    <p class="status" id="more-status" role="status"></p>
+    <ul class="feed" id="feed"></ul>
+  </div>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script src="__WEB__/stellar-base.min.js"></script>
+<script src="__WEB__/qr.js"></script>
+<script src="__WEB__/lumengate.js"></script>
+<script src="__WEB__/page.js"></script>
+</body>
+</html>

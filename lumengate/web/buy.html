@@ -1,1 +1,37 @@
-<!doctype html><script type="application/json">__DATA__</script><body>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumengate</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+</head>
+<body>
+<main data-page="buy">
+  <div class="top"><span class="soft" id="shop"></span><a id="live" href="#">Big screen</a></div>
+  <h1 id="title"></h1>
+  <p class="big" id="number"></p>
+  <p class="say" id="say"></p>
+  <button id="claim" class="quiet" hidden></button>
+
+  <section class="card" id="pay">
+    <button id="test" hidden>Buy it with free test money</button>
+    <button id="wallet">Buy it with Freighter</button>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+
+  <section class="card">
+    <h2 id="chart-title"></h2>
+    <div id="chart"></div>
+    <button id="more" class="quiet" hidden>Send in 3 test buyers</button>
+    <p class="status" id="more-status" role="status" hidden></p>
+  </section>
+  <section class="card" id="got" hidden><h2>Here it is</h2><div id="body"></div><p class="soft" id="same" style="margin-top:12px;font-size:.9rem"></p></section>
+  <p class="soft" style="margin-top:18px;font-size:.92rem"><span id="split"></span> <a id="contract" target="_blank" rel="noopener">See the contract</a></p>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script src="__WEB__/stellar-base.min.js"></script>
+<script src="__WEB__/freighter-api.min.js"></script>
+<script src="__WEB__/lumengate.js"></script>
+<script src="__WEB__/page.js"></script>
+</body>
+</html>
