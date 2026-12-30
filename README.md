@@ -45,6 +45,15 @@ After *n* buyers each has paid `floor + (price - floor) / n`.
 
 [Watch the demo](docs/demo.mp4) (2:55, the voice is a computer's). Every payment in it is a real one on testnet.
 
+## How this is judged
+
+| Criterion | Where the proof is |
+|---|---|
+| **Working product** | A [live site](https://lumengate.vercel.app) where anyone buys with free test money, and [every contract event counted from the ledger](https://lumengate.vercel.app/lumengate#numbers), each line linking to its transaction. `pytest` runs 51 tests of the shop, the buyer and the contract together on a real one-process Stellar network. |
+| **Innovation** | A web route that opens for the first buyer and gets cheaper for everyone who already paid, with no deadline and a contract that has no owner. The nearest prior work is in [Is this new?](#is-this-new) below; we found no working project with the same combination. |
+| **Market fit** | One shared price for a report, dataset or notes a whole class or team wants, priced in XLM or USDC. Honest about demand: no outside users yet, and [What it does not do](#what-it-does-not-do) lists where it fits and where it does not. |
+| **Code quality** | 29 contract tests incl. a 12,000-step model check to the last stroop and 170 injected faults (156 caught); every past attack kept as a [test](tests/test_attacks.py); [SECURITY.md](SECURITY.md); and GitHub [checks the deployed contract is built from this code](.github/workflows/verify.yml). |
+
 ## Why
 
 A good report can cost thousands, and [people who cannot justify that alone go looking for a way
@@ -250,7 +259,7 @@ US patent 6131085 describes a form of the first. We found no other project that 
 cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 48 tests of the shop, the buyer and the contract together
+pytest                                                # 51 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 170 ways with `cargo mutants`. The tests caught 156 and 9 did not compile. Of the 5 that got

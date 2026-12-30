@@ -22,7 +22,7 @@ public address of the shop, needed anywhere but on localhost), `ANSWERS` (a file
 cargo test                                             # the contract: 29 tests, one of them 12,000 random steps
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml          # a Stellar network in one process, for tests without internet
-pytest                                                 # 48 tests: shop, buyer and contract together
+pytest                                                 # 51 tests: shop, buyer and contract together
 ```
 
 `python examples/agents_team_up.py` lets five agents buy one report together at the shop that is online.
