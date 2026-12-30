@@ -1,45 +1,45 @@
 # What happened on Stellar's test network
 
-Played on 30 December 2026 at 09:52 UTC by [`scripts/testnet.py`](../scripts/testnet.py), with new accounts and test money.
+Played on 30 December 2026 at 11:07 UTC by [`scripts/testnet.py`](../scripts/testnet.py), with new accounts and test money.
 
-The contract: [`CAT32ZNP...`](https://stellar.expert/explorer/testnet/contract/CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7) `CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7`
+The contract: [`CDN6FDDC...`](https://stellar.expert/explorer/testnet/contract/CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU) `CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU`
 
 One report. The first buyer pays 10 XLM, and the seller gets 1 XLM from every later sale.
 
 | Buyer | Paid | Everybody has now paid | Transaction |
 |---|---|---|---|
-| 1 | 10 | 10 | [`f8f3a1fe...`](https://stellar.expert/explorer/testnet/tx/f8f3a1fe22cb7913de7549cc825aa4a3ab7929e765375ac7e1dcc681eedbe3ec) |
-| 2 | 5.5 | 5.5 | [`914bca9c...`](https://stellar.expert/explorer/testnet/tx/914bca9c9af29d4ac16a9deee3905266b0dd43828636a0d309abb4b0c20f75a0) |
-| 3 | 4 | 4 | [`f4ac1688...`](https://stellar.expert/explorer/testnet/tx/f4ac168889013c9efaaa051fe135db1143c726ab6d43213ff2c2f630d9e7c1b5) |
-| 4 | 3.25 | 3.25 | [`eb95da9b...`](https://stellar.expert/explorer/testnet/tx/eb95da9be4bd7559989805d538e67dee8e8c5c156820af83076fe6708d4c4ec6) |
-| 5 | 2.8 | 2.8 | [`110d6fd1...`](https://stellar.expert/explorer/testnet/tx/110d6fd1698d24a4fa0fa8f06153232e18548786c2e645d1df9477a7f2b2ce82) |
+| 1 | 10 | 10 | [`e376f66a...`](https://stellar.expert/explorer/testnet/tx/e376f66aa657f59b194c539e9cb7bcd247280c3f42f634106fd4e4b34dbb8977) |
+| 2 | 5.5 | 5.5 | [`c5e0a3c2...`](https://stellar.expert/explorer/testnet/tx/c5e0a3c2c1df50d1de135cf1faca8ae1723c355c9c1bce9bcd65343bdad31e73) |
+| 3 | 4 | 4 | [`87a23dd3...`](https://stellar.expert/explorer/testnet/tx/87a23dd322335f3ce22a3c876f1aae967b36dd58ecf74015254fa1288fbf34c2) |
+| 4 | 3.25 | 3.25 | [`5d935406...`](https://stellar.expert/explorer/testnet/tx/5d935406a7ba2d61889541da0a33fc785d31f845c712d1f868d878a08e819a9e) |
+| 5 | 2.8 | 2.8 | [`0f8bdb90...`](https://stellar.expert/explorer/testnet/tx/0f8bdb90e907f14731d6dcd7fc1b85ba45b30ca7890829cc8aa6bb1557a9d0f7) |
 
 Each of these is one transaction: it pays, takes a seat, and sends the earlier buyers their money.
 
-Then two people bought at the same moment, both having seen 2.5: [`58ac5580...`](https://stellar.expert/explorer/testnet/tx/58ac5580922f0bde5745422a0036932a179b878b1841903f4b49d16d547be03e) and [`f51dbfd8...`](https://stellar.expert/explorer/testnet/tx/f51dbfd8dd0eedcb368ef0c777206293488f1478ade98584d050a29e3635e76a). Both went through, and the one who came second got the difference back.
+Then two people bought at the same moment, both having seen 2.5: [`34fb5fbd...`](https://stellar.expert/explorer/testnet/tx/34fb5fbd4ad8de0c92836044469d7c972b44f0cb217c3890d8c93f135d4c5aa9) and [`cb5507e7...`](https://stellar.expert/explorer/testnet/tx/cb5507e736abacfeacea263896f8dc71ce55454e9cf891e73e4418d466a76159). Both went through, and the one who came second got the difference back.
 
 ## In the end
 
 | Buyer | Account | Paid | Got back | Cost |
 |---|---|---|---|---|
-| 1 | [`GBFHHQXJ...`](https://stellar.expert/explorer/testnet/account/GBFHHQXJQTRUKXMPXCWPPVLZJD2XVZDJAAG4QAETPPHBR4MSVVUX3PHA) | 10 | 7.875 | **2.125** |
-| 2 | [`GBK6OTLP...`](https://stellar.expert/explorer/testnet/account/GBK6OTLPANQN6XPZQRNTIU37F5ST4RUOLZ4RSXOXOE5LWAICZVGUTIOQ) | 5.5 | 3.375 | **2.125** |
-| 3 | [`GCYKTHXY...`](https://stellar.expert/explorer/testnet/account/GCYKTHXYVFJVIPMJX3O2FD4REY4TCZ2JKPHASLTBBJSSKVGISHTMZYBP) | 4 | 1.875 | **2.125** |
-| 4 | [`GDI4G2YM...`](https://stellar.expert/explorer/testnet/account/GDI4G2YMBTW2RKKZJ7QIIWEJEY3TQ3M4BHYRADCWXNMPWNQ6WVHGFQSA) | 3.25 | 1.125 | **2.125** |
-| 5 | [`GA7JMP3A...`](https://stellar.expert/explorer/testnet/account/GA7JMP3AFGTFPQFAOPH5IQQSSNICQNCXQN2BVJDXVHGXTSB7NQ3A6PQN) | 2.8 | 0.675 | **2.125** |
-| 6 | [`GCFOWXWW...`](https://stellar.expert/explorer/testnet/account/GCFOWXWWDYMFYI6UU22A6HBTYFQB3JFISFBO7N7ODXH37DR75LJSNH2C) | 2.5 | 0.375 | **2.125** |
-| 7 | [`GABHJX2S...`](https://stellar.expert/explorer/testnet/account/GABHJX2S2KCLWU5XY5RYM47YDBUYKOMMM5MEE2KRY4YUPCS7ORZCJ4ZA) | 2.5 | 0.375 | **2.125** |
-| 8 | [`GBWYPRXV...`](https://stellar.expert/explorer/testnet/account/GBWYPRXVXTTFIPBJIQIEHPQO4DCPFOMU4FYKBRIWTVZZAX5MI6AVRZRG) | 2.125 | 0 | **2.125** |
+| 1 | [`GBMXNWBZ...`](https://stellar.expert/explorer/testnet/account/GBMXNWBZ3WZKXOMAWHCS5DCMV4EWUV2U4YQ37KPZMND7SKTILLP4JPUN) | 10 | 7.875 | **2.125** |
+| 2 | [`GDD7VEHY...`](https://stellar.expert/explorer/testnet/account/GDD7VEHYGZIXE5UI4EZMFTJH5M44RUCAINHOS6BAQNCD7ZGT35I5P7Q3) | 5.5 | 3.375 | **2.125** |
+| 3 | [`GCSAM2KU...`](https://stellar.expert/explorer/testnet/account/GCSAM2KUJ666JAE25HVV73VINL73HGZUJQFJYJUBLHJ775HBU7CCA4HY) | 4 | 1.875 | **2.125** |
+| 4 | [`GBXKXHHQ...`](https://stellar.expert/explorer/testnet/account/GBXKXHHQIZH4VVNMLJ6JDTNKFDQMIVTSZDS6IR7OREZ2MG5MZ4A6NWLD) | 3.25 | 1.125 | **2.125** |
+| 5 | [`GCCIGDVY...`](https://stellar.expert/explorer/testnet/account/GCCIGDVYSSNYD7S2AGKPBA7WDKWRFCV4FEI45MQBS5NZ33SSKNFYWLQ7) | 2.8 | 0.675 | **2.125** |
+| 6 | [`GAP3LYU5...`](https://stellar.expert/explorer/testnet/account/GAP3LYU5DTNSIW275JRZCALM2OE3YIH5ATCWVXVHRFLLUORBDVNPU4EI) | 2.5 | 0.375 | **2.125** |
+| 7 | [`GDMVOYBT...`](https://stellar.expert/explorer/testnet/account/GDMVOYBTSFYB7GILUWL6XYYTYUTZTRAN42H62IZKMTHRMNYITVYRANWC) | 2.5 | 0.375 | **2.125** |
+| 8 | [`GAMQPDI2...`](https://stellar.expert/explorer/testnet/account/GAMQPDI2BEZK4J2PIBJWS3NJUCIRYBDLEJBKM74EBCHSU5YNREB7L22N) | 2.125 | 0 | **2.125** |
 
 The seller earned 17 XLM: 10 from the first sale and 1 from each of the other 7.
 
-The network charged the last buyer 0.0573888 XLM for the transaction.
+The network charged the last buyer 0.0570042 XLM for the transaction.
 
 ## A seller who never delivers
 
 Two people paid for `/never`, 10 and 5.5 XLM. The contract kept the seller's money, because no answer came within 45 seconds. Then
-one transaction gave both of them everything back: [`f480b8b7...`](https://stellar.expert/explorer/testnet/tx/f480b8b77e5eaddeed0b137d1f03320418197fe9c980ac80682348eeaeb920e8). All they lost was the network's fee: 0.0904927 XLM for the one
-who also started the refunds, and 0.053937 XLM.
+one transaction gave both of them everything back: [`91752590...`](https://stellar.expert/explorer/testnet/tx/91752590e0ce36f39277c5167768771025e613ebc30829b8ded47780d152a11c). All they lost was the network's fee: 0.0901165 XLM for the one
+who also started the refunds, and 0.0536071 XLM.
 
 ## What was refused
 
