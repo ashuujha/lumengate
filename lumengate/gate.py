@@ -147,7 +147,7 @@ class Lumengate:
 
     def share(self, price: str, *, floor: str = "0", title: str | None = None,
               deliver_within: int | None = None, every: int | None = None,
-              goal: int = 0, preview: str = "", asset: Asset | None = None) -> Callable:
+              goal: int = 0, preview: str = "", asset: Asset | None = None, shop: bool = True) -> Callable:
         """Sell a GET route. Everyone who buys the same URL ends up paying the same.
 
         price  what the first buyer pays, and what the seller gets for it.
@@ -163,6 +163,9 @@ class Lumengate:
 
         every  for answers that get old: a new edition every so many seconds. Each edition
                is an item of its own with its own buyers, and stays open to them.
+        shop   whether this route appears in the shop's own list (/lumengate and its home page).
+               The route still works and can still be bought; set it False to keep a demo or a
+               helper route out of the shelf.
 
         The route runs once per URL and its answer is kept. Path and query together are
         the URL, so /weather?city=Kolkata and /weather?city=Delhi are two things to buy.
@@ -213,7 +216,7 @@ class Lumengate:
             paid.__signature__ = signature.replace(parameters=[*head, *([] if own else [extra]), *tail])  # type: ignore[attr-defined]
             paid.__lumengate__ = {  # type: ignore[attr-defined]
                 "price": from_stroops(top), "floor": from_stroops(low), "asset": sold_in.code, "wait": wait, "every": every,
-                "goal": goal, "preview": preview, "issuer": sold_in.issuer, "token": token,
+                "goal": goal, "preview": preview, "issuer": sold_in.issuer, "token": token, "shop": shop,
                 "title": title or (inspect.getdoc(func) or func.__name__.replace("_", " ")).split("\n")[0],
             }
             return paid
@@ -534,7 +537,8 @@ class Lumengate:
 
     async def _routes(self, request: Request, patient: bool = False) -> list[dict]:
         # Only what the seller wrote down. What people looked up is nobody else's business.
-        names = [r.path for r in _priced(request.app) if "{" not in r.path and not _needs_query(r)]
+        names = [r.path for r in _priced(request.app)
+                 if "{" not in r.path and not _needs_query(r) and r.endpoint.__lumengate__.get("shop", True)]
         items = []
         for name in names:
             found = self._find(request.app, name)

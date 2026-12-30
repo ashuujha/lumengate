@@ -77,6 +77,11 @@ class Shop:
         @gate.share("10", deliver_within=1)
         async def slow():
             raise HTTPException(503, "never")
+
+        @app.get("/hidden")
+        @gate.share("1", floor="1", title="Hidden from the shelf", shop=False)
+        def hidden():
+            return {"hidden": True}
         return gate
 
     def buyer(self, **kw):

@@ -129,3 +129,17 @@ def test_the_answers_hash_is_not_shown_before_it_is_delivered(shop):
         offer2 = (await shop.http.get("http://shop/report?q=z")).json()["accepts"][0]["extra"]
         assert offer2["sha256"] == _h.sha256(answer.content).hexdigest()
     go(story())
+
+
+def test_a_route_with_shop_false_is_hidden_from_the_shelf_but_still_sells(shop):
+    """shop=False keeps a demo or helper route out of the shop list, yet it still works."""
+    async def story():
+        routes = (await shop.http.get("http://shop/lumengate/routes")).json()
+        paths = [r["resource"] for r in routes]
+        assert "/report" in paths and "/hidden" not in paths
+        home = (await shop.http.get("http://shop/lumengate", headers={"Accept": "text/html"})).text
+        assert "Hidden from the shelf" not in home
+        # It is still reachable and sellable.
+        assert (await shop.http.get("http://shop/hidden")).status_code == 402
+        assert (await shop.buyer().get("http://shop/hidden")).json() == {"hidden": True}
+    go(story())

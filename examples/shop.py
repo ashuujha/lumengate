@@ -92,7 +92,7 @@ async def report(room: str = ""):
 
 
 @app.get("/checksum")
-@gate.share("0.5", floor="0.5", title="A checksum, at a fixed price")
+@gate.share("0.5", floor="0.5", title="A checksum, at a fixed price", shop=False)
 def checksum(text: str = "hello"):
     return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
@@ -106,7 +106,7 @@ async def report_in_dollars():
 
 
 @app.get("/xlm-price")
-@gate.share("1", floor="0.1", title="XLM price, last full hour", every=3600)
+@gate.share("1", floor="0.1", title="XLM price, last full hour", every=3600, shop=False)
 async def xlm_price(edition: int = 0):
     """Live data, a new edition every hour. A route that takes `edition` is told which one it makes.
 
