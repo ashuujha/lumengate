@@ -43,7 +43,7 @@ async def report():
 
 After *n* buyers each has paid `floor + (price - floor) / n`.
 
-[Watch the demo](docs/demo.mp4) (2:55). Every payment in it is a real one on testnet.
+[Watch the demo](docs/demo.mp4) (2:55, the voice is a computer's). Every payment in it is a real one on testnet.
 
 ## Why
 
