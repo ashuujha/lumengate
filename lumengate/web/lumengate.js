@@ -12,6 +12,10 @@ window.Lumengate = (() => {
     5: "The seller did not deliver in time. Now there are only refunds.",
     6: "There is nothing to refund: it was delivered, or there is still time.",
     7: "There is nothing to deliver.",
+    8: "This account is waiting for this already.",
+    9: "This account is not waiting for this.",
+    10: "There are not enough people yet.",
+    11: "The group is full. Offer more to take a place.",
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -41,11 +45,12 @@ window.Lumengate = (() => {
     }
 
     // Somebody can buy between our simulation and our payment. Then the contract also has
-    // to send us change, which the simulation did not count. This leaves room for it.
+    // to send us change, which the simulation did not count. This leaves room for it,
+    // and for more people in a group.
     function withRoom(text) {
       const b = new S.SorobanDataBuilder(text), r = b.build().resources();
       const fee = (BigInt(b.build().resourceFee().toString()) * 5n) / 4n + 150000n;
-      return { fee, data: b.setResources(Math.floor(r.instructions() * 1.25) + 5000000, r.diskReadBytes() + 1000, r.writeBytes() + 1000)
+      return { fee, data: b.setResources(Math.floor(r.instructions() * 1.25) + 5000000, r.diskReadBytes() + 1000, r.writeBytes() + 4000)
         .setResourceFee(fee.toString()).build() };
     }
 
@@ -113,6 +118,11 @@ window.Lumengate = (() => {
           return send(who, "buy", args, sign);
         }
       },
+      // Buying together: lock the most you would pay, and the contract buys when enough have.
+      waiting: (t) => ask("waiting", [termsVal(t)]),
+      join: (t, who, most, sign) => send(who, "join", [address(who), termsVal(t), i128(most)], sign),
+      leave: (t, who, sign) => send(who, "leave", [address(who), termsVal(t)], sign),
+      start: (t, who, sign) => send(who, "start", [termsVal(t)], sign),
       refund: (t, who, sign) => send(who, "refund", [termsVal(t), S.nativeToScVal(8, { type: "u32" })], sign),
       // An attack. Returns what stopped it. If the simulation lets it through because it
       // does not check signatures, the attack is really sent, and the ledger decides.

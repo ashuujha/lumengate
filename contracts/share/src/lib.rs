@@ -14,6 +14,10 @@
 //! seller's server has put the fingerprint of the answer on the ledger. When that
 //! does not happen in time, everybody gets everything back.
 //!
+//! Nobody has to be brave and go first. A group can form before anything is bought:
+//! each one locks the most they would pay, may leave at any time, and the purchase
+//! happens only when there are enough of them for everybody to be at or below their limit.
+//!
 //! There is no owner, no admin, no upgrade and no registration. An item *is* its
 //! terms: change the price and it is a different item, so nobody can change the
 //! deal for people who already paid.
@@ -27,6 +31,8 @@ use soroban_sdk::{
 /// Keeps every sum far away from the limits of i128.
 const MAX_PRICE: i128 = i64::MAX as i128;
 const MAX_PAGE: u32 = 40;
+/// How many can wait for one item. It keeps `start` small enough for one transaction.
+const MAX_WAITING: u32 = 20;
 /// How long an entry stays live after somebody used it, about 60 days. An entry that
 /// sleeps longer is archived, not lost: the next transaction that needs it wakes it up.
 const LIVE: u32 = 60 * 17_280;
@@ -49,6 +55,14 @@ pub enum Error {
     NoRefund = 6,
     /// Nothing was sold yet, or it was delivered already, or no time was agreed.
     NothingToDeliver = 7,
+    /// This account is waiting for this item already. It can leave and come back.
+    AlreadyWaiting = 8,
+    /// This account is not waiting for this item.
+    NotWaiting = 9,
+    /// Not enough people yet for everybody to pay no more than their limit.
+    TooFew = 10,
+    /// The group is full, and everybody in it would pay at least as much.
+    Full = 11,
 }
 
 /// What is sold, by whom, for how much. Its hash is the item's name.
@@ -111,6 +125,16 @@ enum Key {
     Seat(BytesN<32>, Address),
     /// A refund that the token would not send. `collect` tries again.
     Debt(Address, Address),
+    /// The people who wait for a group.
+    Waiting(BytesN<32>),
+}
+
+/// Somebody who will buy if it costs them no more than this. The money is here already.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Pledge {
+    pub buyer: Address,
+    pub most: i128,
 }
 
 #[contracttype]
@@ -147,6 +171,23 @@ pub struct Bought {
     pub buyer: Address,
     pub number: u32,
     pub each: i128,
+}
+
+#[contractevent]
+pub struct Joined {
+    #[topic]
+    pub item: BytesN<32>,
+    #[topic]
+    pub buyer: Address,
+    pub most: i128,
+}
+
+#[contractevent]
+pub struct Left {
+    #[topic]
+    pub item: BytesN<32>,
+    #[topic]
+    pub buyer: Address,
 }
 
 #[contractevent]
@@ -238,6 +279,138 @@ impl Share {
         number
     }
 
+    /// Wait for a group. `most` is locked here, and this buyer never pays more than that.
+    /// Returns how many are waiting now. When the group is full, a higher limit takes
+    /// the place of the lowest one, whose money goes back.
+    pub fn join(env: Env, buyer: Address, terms: Terms, most: i128) -> u32 {
+        buyer.require_auth();
+        check(&env, &terms);
+        let id = item_id(&env, &terms);
+        let store = env.storage().persistent();
+        if store.has(&Key::Seat(id.clone(), buyer.clone())) {
+            panic_with_error!(&env, Error::AlreadyBought);
+        }
+        if most > terms.price {
+            panic_with_error!(&env, Error::BadTerms);
+        }
+        // However many come, nobody ever pays less than this.
+        if most < each(&terms, u32::MAX) {
+            panic_with_error!(&env, Error::PaidTooLittle);
+        }
+        let key = Key::Waiting(id.clone());
+        let mut waiting: Vec<Pledge> = store.get(&key).unwrap_or(Vec::new(&env));
+        if waiting.iter().any(|p| p.buyer == buyer) {
+            panic_with_error!(&env, Error::AlreadyWaiting);
+        }
+        let mut out = None;
+        if waiting.len() >= MAX_WAITING {
+            let (place, lowest) = waiting.iter().enumerate().min_by_key(|(_, p)| p.most).unwrap();
+            if lowest.most >= most {
+                panic_with_error!(&env, Error::Full);
+            }
+            waiting.remove(place as u32);
+            out = Some(lowest);
+        }
+        waiting.push_back(Pledge { buyer: buyer.clone(), most });
+        store.set(&key, &waiting);
+        keep(&env, &key);
+        env.storage().instance().extend_ttl(LIVE / 2, LIVE.min(env.storage().max_ttl()));
+
+        token::Client::new(&env, &terms.token).transfer(&buyer, &env.current_contract_address(), &most);
+        Joined { item: id.clone(), buyer, most }.publish(&env);
+        if let Some(p) = out {
+            give(&env, &terms.token, &p.buyer, p.most);
+            Left { item: id, buyer: p.buyer }.publish(&env);
+        }
+        waiting.len()
+    }
+
+    /// Stop waiting and take the money back. Possible at any time before the purchase.
+    pub fn leave(env: Env, buyer: Address, terms: Terms) -> i128 {
+        buyer.require_auth();
+        let id = item_id(&env, &terms);
+        let key = Key::Waiting(id.clone());
+        let store = env.storage().persistent();
+        let mut waiting: Vec<Pledge> = store.get(&key).unwrap_or(Vec::new(&env));
+        let Some(place) = waiting.iter().position(|p| p.buyer == buyer) else {
+            panic_with_error!(&env, Error::NotWaiting);
+        };
+        let most = waiting.get_unchecked(place as u32).most;
+        waiting.remove(place as u32);
+        put_waiting(&env, &key, &waiting);
+        token::Client::new(&env, &terms.token).transfer(&env.current_contract_address(), &buyer, &most);
+        Left { item: id, buyer }.publish(&env);
+        most
+    }
+
+    /// Buy for everybody who is waiting and whose limit is met now. Anyone may call it.
+    /// It takes the largest group for which nobody pays more than their limit, and
+    /// returns how many that is. What they locked beyond the price is theirs: `claim`.
+    pub fn start(env: Env, terms: Terms) -> u32 {
+        let id = item_id(&env, &terms);
+        let key = Key::Waiting(id.clone());
+        let store = env.storage().persistent();
+        let old: Option<Item> = store.get(&Key::Item(id.clone()));
+        if old.as_ref().is_some_and(|i| i.late(&env, &terms)) {
+            panic_with_error!(&env, Error::TooLate);
+        }
+        let mut waiting: Vec<Pledge> = Vec::new(&env);
+        let mut bought_alone: Vec<Pledge> = Vec::new(&env);
+        for p in store.get::<_, Vec<Pledge>>(&key).unwrap_or(Vec::new(&env)).iter() {
+            // Somebody who did not want to wait any longer and bought it alone.
+            let has_seat = store.has(&Key::Seat(id.clone(), p.buyer.clone()));
+            if has_seat { bought_alone.push_back(p) } else { waiting.push_back(p) }
+        }
+        let had = old.as_ref().map_or(0, |i| i.buyers);
+        let size = (1..=waiting.len())
+            .rev()
+            .find(|k| waiting.iter().filter(|p| p.most >= each(&terms, had + k)).count() as u32 >= *k)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::TooFew));
+        let cost = each(&terms, had + size);
+
+        let mut left: Vec<Pledge> = Vec::new(&env);
+        let mut number = had;
+        let mut last = old.as_ref().map(|i| i.last.clone());
+        for p in waiting.iter() {
+            if p.most < cost {
+                left.push_back(p);
+                continue;
+            }
+            number += 1;
+            let seat_key = Key::Seat(id.clone(), p.buyer.clone());
+            store.set(&seat_key, &Seat { number, paid: p.most, back: 0, before: last });
+            keep(&env, &seat_key);
+            last = Some(p.buyer.clone());
+            Bought { item: id.clone(), buyer: p.buyer, number, each: cost }.publish(&env);
+        }
+        let item = Item {
+            buyers: number,
+            last: last.unwrap(),
+            since: old.as_ref().map_or(env.ledger().timestamp(), |i| i.since),
+            print: old.and_then(|i| i.print),
+        };
+        store.set(&Key::Item(id.clone()), &item);
+        keep(&env, &Key::Item(id));
+        put_waiting(&env, &key, &left);
+
+        if !item.held(&terms) {
+            let first = if had == 0 { terms.price } else { terms.floor };
+            let sum = first + (size as i128 - 1) * terms.floor;
+            if sum > 0 {
+                token::Client::new(&env, &terms.token).transfer(&env.current_contract_address(), &terms.seller, &sum);
+            }
+        }
+        for p in bought_alone.iter() {
+            give(&env, &terms.token, &p.buyer, p.most);
+        }
+        size
+    }
+
+    /// Everybody who is waiting for a group.
+    pub fn waiting(env: Env, terms: Terms) -> Vec<Pledge> {
+        env.storage().persistent().get(&Key::Waiting(item_id(&env, &terms))).unwrap_or(Vec::new(&env))
+    }
+
     /// Send a buyer what they are owed. Anyone may call this for anyone, because
     /// the money can only go to that buyer. Returns the amount.
     pub fn claim(env: Env, terms: Terms, buyer: Address) -> i128 {
@@ -299,11 +472,7 @@ impl Share {
                 None => store.remove(&key),
             }
             let amount = seat.paid - seat.back;
-            if !send(&env, &terms.token, &buyer, amount) {
-                let debt = Key::Debt(terms.token.clone(), buyer.clone());
-                store.set(&debt, &(store.get(&debt).unwrap_or(0i128) + amount));
-                keep(&env, &debt);
-            }
+            give(&env, &terms.token, &buyer, amount);
             Refunded { item: id.clone(), buyer, amount }.publish(&env);
             if item.buyers == 0 {
                 break;
@@ -413,6 +582,26 @@ fn settle(env: &Env, id: &BytesN<32>, terms: &Terms, buyers: u32, buyer: &Addres
     keep(env, &key);
     PaidBack { item: id.clone(), buyer: buyer.clone(), amount }.publish(env);
     amount
+}
+
+/// Sends money, or writes it down for `collect` when the token refuses.
+fn give(env: &Env, token: &Address, to: &Address, amount: i128) {
+    if !send(env, token, to, amount) {
+        let debt = Key::Debt(token.clone(), to.clone());
+        let store = env.storage().persistent();
+        store.set(&debt, &(store.get(&debt).unwrap_or(0i128) + amount));
+        keep(env, &debt);
+    }
+}
+
+fn put_waiting(env: &Env, key: &Key, waiting: &Vec<Pledge>) {
+    let store = env.storage().persistent();
+    if waiting.is_empty() {
+        store.remove(key);
+    } else {
+        store.set(key, waiting);
+        keep(env, key);
+    }
 }
 
 /// False when the token refuses. Then no money has moved.

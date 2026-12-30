@@ -22,7 +22,10 @@
         <p class="say" id="say"></p>
         <button id="claim" class="full" hidden></button>
         <button id="invite" class="full" hidden></button>
-        <div id="pay"><button id="test" class="full" hidden>Buy with free test money</button><button id="wallet" class="full">Buy with Freighter</button><p class="status" id="status" role="status"></p></div>
+        <div id="pay"><button id="test" class="full" hidden>Buy with free test money</button><button id="wallet" class="full">Buy with Freighter</button><p class="status" id="status" role="status"></p>
+          <form id="group" class="group" hidden><h2>Too much for one?</h2><p>Buy it together. Lock the most you would pay. If not enough people join, you take it back.</p>
+            <div class="field"><input id="most" inputmode="decimal" autocomplete="off" aria-label="The most you would pay"><span id="most-code"></span><button class="quiet" id="join">Join a group</button></div><p class="small soft" id="most-say"></p></form></div>
+        <div id="wait" hidden><button id="start" class="full" hidden>Everybody is here. Buy it for the group</button><button id="leave" class="full quiet">Leave and take it back</button><p class="status" id="wait-status" role="status"></p></div>
         <div id="late" class="note" hidden style="display:block"><h2 id="late-title"></h2><p id="late-say"></p><button id="refund" class="full" hidden>Get my money back</button><p class="status" id="late-status" role="status"></p></div>
         <p class="note"><span><span id="split"></span> <span id="promise"></span></span></p>
       </section>

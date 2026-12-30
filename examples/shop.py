@@ -30,7 +30,9 @@ gate = Lumengate(
     keeper=os.environ.get("KEEPER") or play_key("keeper").secret,
     name=os.environ.get("SHOP_NAME", "Lumengate"),
     answers=os.environ.get("ANSWERS", ":memory:"),
-    origin=os.environ.get("ORIGIN"),
+    origin=os.environ.get("ORIGIN") or
+    ("https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"] if os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") else None),
+    links=True,
     welcome=("Try the live demo", "/new"),
     # Only for a local network. Without them it is Stellar testnet.
     contract=os.environ.get("CONTRACT"),
@@ -60,6 +62,14 @@ async def report(room: str = ""):
 @gate.share("0.5", floor="0.5", title="A checksum, at a fixed price")
 def checksum(text: str = "hello"):
     return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+@app.get("/network-fees")
+@gate.share("1", floor="0.1", title="Stellar network fees, this hour", every=3600)
+async def network_fees():
+    """Live data: what transactions really pay now. A new edition every hour."""
+    fees = await gate.chain.call("getFeeStats", {})
+    return {"at_ledger": fees["latestLedger"], "contract_calls": fees["sorobanInclusionFee"], "payments": fees["inclusionFee"]}
 
 
 @app.get("/never")

@@ -44,6 +44,7 @@ async def main(crowd: int) -> None:
 
         seller = await person()
         os.environ["PAY_TO"] = seller.public_key
+        os.environ["ORIGIN"] = "http://shop"
         os.environ["SHOP_NAME"] = f"stress {time.time_ns()}"
         from examples.shop import app, gate
         await gate.wake_play_accounts()
@@ -99,7 +100,19 @@ async def main(crowd: int) -> None:
         earned = await balance(seller.public_key) - sellers
         print(f"claims: {len(waiting)} at once, {len(broken)} failed; everybody paid {[from_stroops(x) for x in level]}")
 
-        # 3. A crowd at a seller who never delivers, refunded in batches.
+        # 3. Twenty people buy together. All of them join at the same moment.
+        together = [Buyer((await person()).secret, max_per_item="10", budget="10", contract=chain.contract, rpc=chain.rpc, http=shop)
+                    for _ in range(20)]
+        began = time.perf_counter()
+        joined = await asyncio.gather(*(b.join(SHARED + "?room=group", "1.5", patience=240, every=3) for b in together),
+                                      return_exceptions=True)
+        group_time = time.perf_counter() - began
+        bad = Counter(repr(j)[:150] for j in joined if isinstance(j, BaseException) or j.status_code != 200)
+        group_terms = gate.terms("/report/paid-apis-on-stellar?room=group", to_stroops("10"), to_stroops("1"), 600)
+        group_cost = {s["paid"] - s["back"] - s["owed"] for s in await chain.buyers(group_terms)}
+        print(f"group: {len(joined) - sum(bad.values())} of 20 in {group_time:.0f}s", dict(bad), group_cost, "retries", dict(failures))
+
+        # 4. A crowd at a seller who never delivers, refunded in batches.
         some = buyers[:min(20, crowd)]
         await asyncio.gather(*(b.get(LATE) for b in some), return_exceptions=True)
         late = gate.terms("/never", to_stroops("10"), to_stroops("1"), 45)
@@ -114,7 +127,7 @@ async def main(crowd: int) -> None:
                 await asyncio.sleep(5)
         print(f"refunds: {trapped} buyers in {batches} transactions, {left} left")
 
-        # 4. The server under load: owners reading, strangers asking, and nonsense.
+        # 5. The server under load: owners reading, strangers asking, and nonsense.
         from lumengate import proof
         cards = [proof.make(p, "shop") for p in people]
         rng = random.Random(5)
@@ -146,6 +159,7 @@ async def main(crowd: int) -> None:
         assert level == {fair} and each == fair and len(seats) == crowd
         assert earned == to_stroops("10") + (crowd - 1) * to_stroops("1"), earned
         assert trapped == len(some) and left == 0
+        assert not bad and group_cost == {to_stroops("1.45")}, (bad, group_cost)
         assert crashes == 0, knocks
         assert {s for (k, s) in knocks if k == "owner"} == {200}
         assert not {s for (k, s) in knocks if k in ("stranger", "nonsense")} - {401, 402}
@@ -160,10 +174,11 @@ Run on {datetime.now(timezone.utc):%d %B %Y at %H:%M} UTC by [`scripts/stress.py
 | What | Result |
 |---|---|
 | {crowd} people buy the same thing at the same moment | {good} of {crowd} got it, in {rush:.0f} s for all together |
-| Payments that had to be tried again because the item changed in that second | {failures['buy']} |
+| Transactions that had to be sent again because the item changed in that second | {sum(failures.values())} |
 | What each of them paid in the end | {from_stroops(fair)} XLM, exactly the same for everybody |
 | What the seller earned | {from_stroops(earned)} XLM, exactly 10 + {crowd - 1} x 1 |
 | Buyers still owed money afterwards, all collecting at once | {len(waiting)}, no failures |
+| 20 people who would each pay 1.50 at most join a group at the same moment | all bought together, for 1.45 each, in {group_time:.0f} s |
 | {trapped} buyers of something that never came | all refunded, in {batches} transactions |
 | 2,000 requests to the server at once: owners, strangers, nonsense, pages | {load:.1f} s, no crash, nobody got in without paying |
 | Time for one purchase on the network | {pace('buy')} |

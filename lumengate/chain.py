@@ -37,6 +37,10 @@ REASONS = {
     5: "The seller did not deliver in time. Now there are only refunds.",
     6: "There is nothing to refund: it was delivered, or there is still time.",
     7: "There is nothing to deliver: it was delivered already, or nobody has bought it.",
+    8: "This account is waiting for this already.",
+    9: "This account is not waiting for this.",
+    10: "There are not enough people yet.",
+    11: "The group is full. Offer more to take a place.",
 }
 
 
@@ -83,6 +87,20 @@ class Terms:
                    bytes.fromhex(d["resource"]), str(d["keeper"]), int(d["wait"]))
 
 
+def each(price: int, floor: int, n: int) -> int:
+    """What each of n buyers has paid in the end. The same sum as in the contract."""
+    return floor + -(-(price - floor) // n)
+
+
+def people_needed(price: int, floor: int, most: int) -> int:
+    """How many have to buy it before nobody pays more than `most`."""
+    if most >= price:
+        return 1
+    if most <= floor:
+        raise ValueError("it never gets that cheap")
+    return -(-(price - floor) // (most - floor))
+
+
 def _plain(value):
     if isinstance(value, Address):
         return value.address
@@ -114,6 +132,10 @@ class Chain:
     async def seat(self, terms: Terms, buyer: str) -> dict | None:
         return await self._ask("seat", [terms.scval(), scval.to_address(buyer)])
 
+    async def waiting(self, terms: Terms) -> list[dict]:
+        """Everybody who waits for a group, with the most they would pay."""
+        return await self._ask("waiting", [terms.scval()])
+
     async def buyers(self, terms: Terms, most: int = 120) -> list[dict]:
         """Everybody who bought it, newest first."""
         found: list[dict] = []
@@ -140,6 +162,18 @@ class Chain:
                 if attempt == 2:
                     raise
         raise AssertionError
+
+    async def join(self, who: Keypair, terms: Terms, most: int) -> str:
+        """Locks `most` until enough people have joined for nobody to pay more than their limit."""
+        return await self._send(who, "join", [scval.to_address(who.public_key), terms.scval(), scval.to_int128(most)])
+
+    async def leave(self, who: Keypair, terms: Terms) -> str:
+        """Stops waiting and takes the locked money back."""
+        return await self._send(who, "leave", [scval.to_address(who.public_key), terms.scval()])
+
+    async def start(self, payer: Keypair, terms: Terms) -> str:
+        """Buys for the whole group once there are enough of them. Anybody can do this."""
+        return await self._send(payer, "start", [terms.scval()])
 
     async def deliver(self, keeper: Keypair, terms: Terms, print_: bytes) -> str:
         """Puts the fingerprint of the answer on the ledger, which releases the seller's money."""
@@ -235,12 +269,13 @@ class Chain:
 
 def _with_room(text: str) -> xdr.SorobanTransactionData:
     """Somebody can buy between our simulation and our payment. Then the contract also
-    has to send us change, which the simulation did not count. This leaves room for it."""
+    has to send us change, which the simulation did not count. This leaves room for it,
+    and for more people in a group."""
     data = xdr.SorobanTransactionData.from_xdr(text)
     r = data.resources
     r.instructions = xdr.Uint32(r.instructions.uint32 * 5 // 4 + 5_000_000)
     r.disk_read_bytes = xdr.Uint32(r.disk_read_bytes.uint32 + 1_000)
-    r.write_bytes = xdr.Uint32(r.write_bytes.uint32 + 1_000)
+    r.write_bytes = xdr.Uint32(r.write_bytes.uint32 + 4_000)
     data.resource_fee = xdr.Int64(data.resource_fee.int64 * 5 // 4 + 150_000)
     return data
 

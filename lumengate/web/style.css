@@ -124,6 +124,16 @@ iframe{width:100%;height:60vh;border:1px solid var(--line);border-radius:8px}
 .duo .columns{height:250px}
 .duo .code{margin:0;font-size:.9375rem}
 .links{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.narrow{max-width:720px}
+input,textarea{width:100%;font:inherit;font-size:1rem;color:var(--ink);background:#ffffff08;border:1px solid #ffffff2e;border-radius:10px;padding:12px 14px;margin-top:8px}
+input::placeholder,textarea::placeholder{color:#7d8985}textarea{resize:vertical;line-height:1.5}
+input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.form{display:grid;gap:20px}.form label{font-size:.9375rem;font-weight:500;color:var(--ink)}.form p{margin:0}.form .quiet{justify-self:start}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:end}
+.row+p{margin-top:16px}
+.link{overflow-wrap:anywhere;max-height:7.5em;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:.875rem;margin:12px 0 16px}
+.group{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.group p{font-size:.9375rem}
+.group .field{display:flex;align-items:center;gap:10px;margin:12px 0 8px}.group input{margin:0;width:5.5em;flex:1 1 4em}.group button{flex:none;margin:0}
 footer{border-top:1px solid var(--line);margin-top:110px;padding:28px 0 44px;font-size:.875rem;color:var(--soft)}
 .page+footer{margin-top:0}
 footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px}

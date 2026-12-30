@@ -42,8 +42,10 @@ def scene(name: str, speed: float = 1):
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1920x1080",
          "-i", f"{os.environ['DISPLAY']}+0,{top}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", str(raw)], stdin=subprocess.PIPE)
     time.sleep(.5)
-    yield
-    camera.communicate(b"q")
+    try:
+        yield
+    finally:
+        camera.communicate(b"q")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.4", "-i", str(raw), "-vf", f"setpts=PTS/{speed},fps=30,format=yuv420p",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "18", str(path)], check=True)
     raw.unlink()
@@ -80,7 +82,7 @@ def tap(target) -> None:
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome", headless=False, ignore_default_args=["--enable-automation"], args=[
         "--window-size=1920,1167", "--window-position=0,0", "--hide-scrollbars", "--no-sandbox", "--disable-infobars", "--test-type"])
-    page = browser.new_context(no_viewport=True).new_page()
+    page = browser.new_context(no_viewport=True, bypass_csp=True).new_page()
 
     page.goto(BASE)
     top = page.evaluate("outerHeight - innerHeight")
@@ -132,6 +134,50 @@ with sync_playwright() as p:
         caption(page, "You paid 10. After seven buyers it has cost you <b>2.29.</b>")
         page.wait_for_timeout(4200)
 
+    page.goto(BASE + "/report/paid-apis-on-stellar?room=" + os.urandom(3).hex())
+    bigger(page)
+    page.wait_for_timeout(2500)
+    page.evaluate("scrollTo({top: 190, behavior: 'instant'})")
+    with scene("alone", 1.2):
+        caption(page, "Nobody wants to go first? <b>Buy as a group.</b>")
+        page.wait_for_timeout(3200)
+        page.locator("#most").press_sequentially("3", delay=200)
+        caption(page, "You pay 3 at most. That takes five people.")
+        page.wait_for_timeout(2600)
+        tap(page.locator("#join"))
+        page.wait_for_selector("#wait:not([hidden])", timeout=60_000)
+        page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
+        caption(page, "Your money waits in the contract. <b>You can leave at any time.</b>")
+        page.wait_for_timeout(3800)
+    with scene("group", 5):
+        caption(page, "Four more people join, sped up.")
+        for _ in range(2):
+            page.evaluate("document.querySelector('#more').click()")
+            page.wait_for_timeout(1500)
+            page.wait_for_function("!document.querySelector('#more').disabled || !document.querySelector('#got').hidden", timeout=150_000)
+        page.wait_for_selector("#got:not([hidden])", timeout=90_000)
+    with scene("bought"):
+        page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
+        caption(page, "The group is complete. <b>All five have it, for 2.80 each.</b>")
+        page.wait_for_timeout(4600)
+
+    page.goto(BASE + "/lumengate/sell")
+    page.wait_for_timeout(1000)
+    page.click("#mine")
+    page.wait_for_function("document.querySelector('#pay_to').value.length === 56", timeout=60_000)
+    with scene("sell", 1.2):
+        caption(page, "Anybody can sell. No code, no account.")
+        page.wait_for_timeout(1200)
+        page.locator("#title").press_sequentially("Notes for the networks exam", delay=45)
+        page.locator("#text").press_sequentially("TCP opens with SYN, SYN-ACK, ACK.", delay=35)
+        page.wait_for_timeout(800)
+        page.evaluate("scrollTo({top: 400, behavior: 'smooth'})")
+        page.wait_for_timeout(900)
+        tap(page.locator("#make"))
+        page.wait_for_selector("#done:not([hidden])", timeout=60_000)
+        caption(page, "One link to share. <b>The money goes to you.</b>")
+        page.wait_for_timeout(3600)
+
     page.goto(BASE + "/never")
     bigger(page)
     page.wait_for_timeout(2500)
@@ -156,7 +202,7 @@ with sync_playwright() as p:
     bigger(page, size=1.25)
     page.wait_for_timeout(2000)
     with scene("attacks", 4):
-        caption(page, "Eight attacks on the real contract, sped up.")
+        caption(page, "Ten attacks on the real contract, sped up.")
         page.wait_for_timeout(4000)
         tap(page.locator("#all"))
         page.wait_for_function("document.querySelector('#all').dataset.stopped", timeout=150_000)

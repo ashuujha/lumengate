@@ -9,7 +9,7 @@
 <body>
 <div class="hero">
   <picture class="art"><source media="(orientation:portrait)" srcset="__WEB__/gate-tall.webp"><img src="__WEB__/gate-wide.webp" alt=""></picture>
-  <header class="bar"><div class="wrap"><a class="brand" href="#"><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="2.6"><path stroke="#8df0c6" d="M3.5 23V13a9.5 9.5 0 0 1 19 0v10"/><path stroke="#6fb4ff" d="M9.5 23V13.5a3.5 3.5 0 0 1 7 0V23"/></g></svg>Lumengate</a><a class="far" href="#how">How it works</a><a class="far" href="#sell">For sellers</a><a class="far" id="cheat">Security</a><a class="button" href="#shelf">Try it</a></div></header>
+  <header class="bar"><div class="wrap"><a class="brand" href="#"><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="2.6"><path stroke="#8df0c6" d="M3.5 23V13a9.5 9.5 0 0 1 19 0v10"/><path stroke="#6fb4ff" d="M9.5 23V13.5a3.5 3.5 0 0 1 7 0V23"/></g></svg>Lumengate</a><a class="far" href="#how">How it works</a><a class="far" href="#sell">For sellers</a><a class="far" id="cheat">Security</a><a class="button" href="__ROOT__/lumengate/sell" id="sell-nav" hidden>Sell something</a></div></header>
   <div class="mid">
     <h1>Lumen<span>gate</span></h1>
     <p class="lead">The more people buy, the less everyone pays.</p>
@@ -22,6 +22,7 @@
   <div>
     <h2 class="t">Every new buyer pays the earlier ones back</h2>
     <ol><li><b>10</b><span>The first buyer pays the full price.</span></li><li><b>5.5</b><span>The second pays less, and 4.5 of it goes back to the first.</span></li><li><b>1.9</b><span>After ten buyers, all ten have paid the same.</span></li></ol>
+    <p class="lead" style="margin-top:18px;font-size:1rem">Do not want to go first? Join a group: lock the most you would pay, and it buys only when enough people are in.</p>
   </div>
   <div class="card" aria-hidden="true"><div id="float"></div><div class="legend"><span><i></i>What it has cost them</span><span><i class="b"></i>Came back</span></div></div>
 </section>
@@ -34,6 +35,7 @@
   <div>
     <h2 class="t">Sell with one line of code</h2>
     <p class="lead" style="margin-top:16px;max-width:44ch">Put a price on a route you already have. People get a payment page. AI agents pay by themselves.</p>
+    <div class="links" id="sell-link" hidden><a class="button quiet" href="__ROOT__/lumengate/sell">No code? Sell a text or a link</a></div>
   </div>
   <pre class="card code"><code>@app.get("/report")
 @gate.share("10", floor="1")

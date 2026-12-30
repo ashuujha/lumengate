@@ -1,0 +1,74 @@
+"""Sell a text without writing code, and without the shop keeping a database.
+
+The link itself holds the text, encrypted with a key that only the shop has. Whoever
+has the link can read the title and the price. The text comes out after the payment.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import zlib
+from dataclasses import dataclass
+
+from nacl.exceptions import CryptoError
+from nacl.secret import SecretBox
+from stellar_sdk import StrKey
+
+from .errors import LumengateError
+from .money import from_stroops, to_stroops
+
+LONGEST_TEXT, LONGEST_TITLE = 4_000, 80
+
+
+class BadLink(LumengateError):
+    status = 400
+
+
+@dataclass(frozen=True)
+class Item:
+    title: str
+    text: str
+    price: int
+    floor: int
+    pay_to: str
+
+
+class Links:
+    def __init__(self, secret: str) -> None:
+        self._box = SecretBox(hashlib.sha256(b"lumengate links " + secret.encode()).digest())
+
+    def make(self, title: object, text: object, price: object, floor: object, pay_to: object) -> str:
+        """Checks everything that a stranger typed, and returns the end of the link."""
+        if not all(isinstance(v, str) for v in (title, text, price, floor, pay_to)):
+            raise BadLink("Fill in every field.")
+        title, text, pay_to = " ".join(title.split()), text.strip(), pay_to.strip()
+        if not title or len(title) > LONGEST_TITLE or not title.isprintable():
+            raise BadLink(f"The title needs 1 to {LONGEST_TITLE} characters.")
+        if not text or len(text) > LONGEST_TEXT:
+            raise BadLink(f"The text needs 1 to {LONGEST_TEXT} characters. For something longer, sell a link to it.")
+        try:
+            top, low = to_stroops(price.strip()), to_stroops(floor.strip() or "0", zero_ok=True)
+        except (ValueError, TypeError) as exc:
+            raise BadLink("Write the prices as numbers, such as 10 or 0.5.") from exc
+        if low > top:
+            raise BadLink("The lowest price cannot be higher than the first price.")
+        if not StrKey.is_valid_ed25519_public_key(pay_to):
+            raise BadLink("That is not a Stellar address. It starts with G and has 56 characters.")
+        body = json.dumps([title, text, top, low, pay_to], ensure_ascii=False, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
+
+    def open(self, sealed: str) -> Item | None:
+        """None for anything that this shop did not make."""
+        try:
+            raw = base64.urlsafe_b64decode(sealed + "=" * (-len(sealed) % 4))
+            if base64.urlsafe_b64encode(raw).decode().rstrip("=") != sealed:
+                return None  # a second spelling of the same link would be a second item
+            title, text, price, floor, pay_to = json.loads(zlib.decompress(self._box.decrypt(raw)))
+        except (ValueError, CryptoError, zlib.error):
+            return None
+        return Item(title, text, price, floor, pay_to)
+
+    @staticmethod
+    def info(item: Item, wait: int) -> dict:
+        return {"price": from_stroops(item.price), "floor": from_stroops(item.floor), "asset": "XLM", "wait": wait, "title": item.title}

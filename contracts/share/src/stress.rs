@@ -13,8 +13,9 @@ struct Line {
 }
 
 #[test]
-fn ten_thousand_random_steps_through_every_function() {
-    let mut steps = [0u32; 9];
+fn twelve_thousand_random_steps_through_every_function() {
+    let mut steps = [0u32; 12];
+    let mut groups = [0u32; 21]; // how many groups of each size
     for seed in 1..=40u64 {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let price = 1 + dice.roll(300 * ONE as u64) as i128;
@@ -35,11 +36,12 @@ fn ten_thousand_random_steps_through_every_function() {
         let mut since = [0u64; 3];
         let mut given = [false; 3];
         let mut debts: BTreeMap<Address, i128> = BTreeMap::new();
+        let mut queue: List<List<(Address, i128)>> = std::vec![List::new(); 3];
         let mut frozen: List<Address> = List::new();
         let mut seller = 0i128;
         let mut crowd: List<Address> = (0..12).map(|_| w.person()).collect();
 
-        for _ in 0..250 {
+        for _ in 0..300 {
             let i = dice.roll(3) as usize;
             let t = &items[i];
             let n = order[i].len() as i128;
@@ -47,7 +49,12 @@ fn ten_thousand_random_steps_through_every_function() {
             let held = t.wait > 0 && !given[i];
             let late = held && n > 0 && now > since[i] + t.wait as u64;
             let who = crowd[dice.roll(crowd.len() as u64) as usize].clone();
-            let what = dice.roll(9) as usize;
+            // In every second history people would rather wait for a group than go first.
+            let what = match dice.roll(12) as usize {
+                w @ 0..=3 if seed % 2 == 0 && dice.roll(8) > 0 => 8 + (w == 3) as usize * 3,
+                10 if seed % 2 == 0 && dice.roll(3) > 0 => 8,
+                w => w,
+            };
             steps[what] += 1;
             match what {
                 0..=2 => {
@@ -144,6 +151,88 @@ fn ten_thousand_random_steps_through_every_function() {
                         crowd.push(w.person());
                     }
                 }
+                8 => {
+                    // join a group, sometimes with a limit that is refused
+                    let least = each(u32::MAX as i128);
+                    let most = match dice.roll(8) {
+                        0 => least - 1,
+                        1 => price + 1,
+                        _ => least + dice.roll(((price - least) / 2 + 1) as u64) as i128,
+                    };
+                    let r = w.share.try_join(&who, t, &most);
+                    let lowest = queue[i].iter().map(|p| p.1).min().unwrap_or(0);
+                    let wrong = if lines[i].contains_key(&who) {
+                        Some(Error::AlreadyBought)
+                    } else if most > price {
+                        Some(Error::BadTerms)
+                    } else if most < least {
+                        Some(Error::PaidTooLittle)
+                    } else if queue[i].iter().any(|p| p.0 == who) {
+                        Some(Error::AlreadyWaiting)
+                    } else if queue[i].len() == 20 && lowest >= most {
+                        Some(Error::Full)
+                    } else {
+                        None
+                    };
+                    if let Some(e) = wrong {
+                        assert_eq!(r, Err(Ok(e.into())));
+                    } else if frozen.contains(&who) && most > 0 {
+                        assert!(r.is_err());
+                    } else {
+                        if queue[i].len() == 20 {
+                            let k = queue[i].iter().position(|p| p.1 == lowest).unwrap();
+                            let (p, m) = queue[i].remove(k);
+                            if frozen.contains(&p) {
+                                *debts.entry(p).or_default() += m;
+                            }
+                        }
+                        queue[i].push((who, most));
+                        assert_eq!(r, Ok(Ok(queue[i].len() as u32)));
+                    }
+                }
+                9 => {
+                    let r = w.share.try_leave(&who, t);
+                    match queue[i].iter().position(|p| p.0 == who) {
+                        None => assert_eq!(r, Err(Ok(Error::NotWaiting.into()))),
+                        Some(_) if frozen.contains(&who) => assert!(r.is_err()),
+                        Some(k) => assert_eq!(r, Ok(Ok(queue[i].remove(k).1))),
+                    }
+                }
+                10 => {
+                    let r = w.share.try_start(t);
+                    if late {
+                        assert_eq!(r, Err(Ok(Error::TooLate.into())));
+                    } else {
+                        // The slow way: try every size, and see who could pay that.
+                        let (alone, open): (List<_>, List<_>) = queue[i].iter().cloned().partition(|p| lines[i].contains_key(&p.0));
+                        let best = (1..=open.len() as i128).filter(|k| open.iter().filter(|p| p.1 >= each(n + k)).count() as i128 >= *k).max();
+                        match best {
+                            None => assert_eq!(r, Err(Ok(Error::TooFew.into()))),
+                            Some(k) => {
+                                assert_eq!(r, Ok(Ok(k as u32)));
+                                groups[k as usize] += 1;
+                                if n == 0 {
+                                    since[i] = now;
+                                }
+                                let (go, stay): (List<_>, List<_>) = open.into_iter().partition(|p| p.1 >= each(n + k));
+                                assert_eq!(go.len() as i128, k);
+                                for (p, m) in go {
+                                    order[i].push(p.clone());
+                                    lines[i].insert(p, Line { paid: m, back: 0 });
+                                }
+                                queue[i] = stay;
+                                for (p, m) in alone {
+                                    if frozen.contains(&p) {
+                                        *debts.entry(p).or_default() += m;
+                                    }
+                                }
+                                if !held {
+                                    seller += if n == 0 { price + (k - 1) * floor } else { k * floor };
+                                }
+                            }
+                        }
+                    }
+                }
                 _ => {
                     now += dice.roll(250);
                     w.at(now);
@@ -170,6 +259,9 @@ fn ten_thousand_random_steps_through_every_function() {
                     let l = &lines[k][&b.buyer];
                     assert_eq!((b.paid, b.back), (l.paid, l.back));
                 }
+                let there: List<(Address, i128)> = w.share.waiting(t).iter().map(|p| (p.buyer, p.most)).collect();
+                assert_eq!(there, queue[k]);
+                owes += queue[k].iter().map(|p| p.1).sum::<i128>();
                 owes += lines[k].values().map(|l| l.paid - l.back).sum::<i128>();
                 if (items[k].wait == 0 || given[k]) && n > 0 {
                     owes -= price + (n - 1) * floor;
@@ -180,7 +272,9 @@ fn ten_thousand_random_steps_through_every_function() {
         }
     }
     std::println!("steps by kind {steps:?}");
-    assert!(steps.iter().all(|s| *s > 500));
+    assert!(steps.iter().all(|s| *s > 400));
+    std::println!("groups that bought {groups:?}");
+    assert!(groups.iter().sum::<u32>() > 150 && groups[2..].iter().sum::<u32>() > 50);
 }
 
 #[test]

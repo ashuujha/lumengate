@@ -12,15 +12,18 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import ipaddress
 import os
+import socket
 import sys
+import time
 
 import httpx
 from stellar_sdk import Keypair
 
 from . import proof
-from .chain import NETWORKS, Chain, Terms, deployed
-from .errors import LumengateError
+from .chain import NETWORKS, Chain, Terms, deployed, each, people_needed
+from .errors import LumengateError, Refused
 from .money import XLM, Asset, from_stroops, to_stroops
 
 PAY_BACK = 8  # how many earlier buyers to pay in our own transaction
@@ -30,14 +33,35 @@ class OverBudget(LumengateError):
     pass
 
 
+class TooFew(LumengateError):
+    """The group did not come together in time. Nothing was paid."""
+
+
 class BadOffer(LumengateError):
     """The seller asks for something this buyer was not set up to pay."""
+
+
+class WrongCopy(LumengateError):
+    """The seller gave something else than what the contract has on record for every buyer."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        super().__init__("this is not the copy that the seller put on the ledger for everybody")
+        self.response = response
 
 
 class Buyer:
     def __init__(self, secret: str, *, max_per_item: str, budget: str, asset: Asset = XLM,
                  network: str = "testnet", contract: str | None = None, rpc: str | None = None,
-                 http: httpx.AsyncClient | None = None) -> None:
+                 http: httpx.AsyncClient | None = None, trust_seller: bool = False, longest_wait: int = 86_400,
+                 local: bool = True) -> None:
+        """
+        budget        the most to pay in total, for as long as this object lives.
+        trust_seller  also pay sellers whose terms promise no refund.
+        longest_wait  how many seconds a seller may take before refunds start.
+        local         may open addresses on this computer and the network around it. Turn it
+                      off when something that reads web pages, such as an assistant, picks the URLs.
+        """
+        self.trust_seller, self.longest_wait, self.local = trust_seller, longest_wait, local
         self.keypair = Keypair.from_secret(secret)
         self.max_per_item = to_stroops(max_per_item)
         self.budget = to_stroops(budget)
@@ -51,27 +75,119 @@ class Buyer:
         self.token = asset.contract(net["passphrase"])
         self.chain = Chain(contract, net["passphrase"], rpc or net["rpc"], self.http)
         self.bought: list[Terms] = []
+        self._seen: dict[str, Terms] = {}
         self._lock = asyncio.Lock()
 
     async def get(self, url: str, params: dict | None = None) -> httpx.Response:
+        """The page. Pays for it when that is needed, and checks that it is the right copy."""
         target = httpx.URL(url)
         if params:
             target = target.copy_merge_params(params)
-        host = target.netloc.decode()
-        headers = {"PAYMENT-SIGNATURE": proof.make(self.keypair, host, 3600)}
         # One at a time, so that the budget has seen every earlier payment.
         async with self._lock:
             # Asking with our signature first means that nothing is ever bought twice.
-            response = await self.http.get(target, headers=headers)
+            response = await self._open(target)
             if response.status_code != 402:
+                return await self._checked(response)
+            self._seen[str(response.url)] = await self._pay(response.json())
+            return await self._wait_for(response.url)
+
+    async def _wait_for(self, target: httpx.URL) -> httpx.Response:
+        for _ in range(10):
+            response = await self._open(target)
+            if response.status_code != 402 and "Retry-After" not in response.headers:
+                break
+            await asyncio.sleep(1)
+        return await self._checked(response)
+
+    async def _open(self, target: httpx.URL, signed: bool = True) -> httpx.Response:
+        host = target.netloc.decode()
+        headers = {"PAYMENT-SIGNATURE": proof.make(self.keypair, host, 3600)} if signed else {}
+        for _ in range(4):
+            if not self.local:
+                await _must_be_public(target)
+            response = await self.http.get(target, headers=headers, follow_redirects=False)
+            if not response.is_redirect:
                 return response
-            await self._pay(response.json())
-            for _ in range(10):
-                response = await self.http.get(target, headers=headers)
-                if response.status_code != 402 and "Retry-After" not in response.headers:
-                    return response
-                await asyncio.sleep(1)
-            return response
+            target = target.join(response.headers["location"])
+            if target.netloc.decode() != host:  # the signature is for that shop only
+                raise BadOffer("the page sends us to another site")
+        raise BadOffer("the page sends us round in circles")
+
+    async def _checked(self, response: httpx.Response) -> httpx.Response:
+        terms = self._seen.get(str(response.url))
+        if response.is_success and terms:
+            print_ = (await self.chain.quote(terms))["print"]
+            if print_ is not None and print_ != hashlib.sha256(response.content).digest():
+                raise WrongCopy(response)
+        return response
+
+    async def join(self, url: str, at_most: str, *, patience: float, every: float = 5) -> httpx.Response:
+        """Buys it together with others, for `at_most` or less, or not at all.
+
+        The contract locks the money and buys for everybody as soon as enough have joined.
+        After `patience` seconds without that, this takes the money back and raises TooFew.
+        """
+        most = to_stroops(at_most)
+        async with self._lock:
+            response = await self._open(httpx.URL(url))
+            if response.status_code != 402:
+                return await self._checked(response)
+            terms, target, me = self._terms(response.json()), response.url, self.keypair.public_key
+            if (await self.chain.quote(terms))["next"] > most:
+                self._afford(most)
+                try:
+                    people_needed(terms.price, terms.floor, most)
+                except ValueError as exc:
+                    raise BadOffer(str(exc)) from exc
+                self.spent += most
+                await self.chain.join(self.keypair, terms, most)
+                end = time.monotonic() + patience
+                while await self.chain.seat(terms, me) is None:
+                    if await self._complete(terms):
+                        try:
+                            await self.chain.start(self.keypair, terms)
+                        except Refused:  # somebody else was faster, or somebody just left
+                            await asyncio.sleep(0.5)
+                    elif time.monotonic() > end:
+                        try:
+                            await self.chain.leave(self.keypair, terms)
+                        except Refused:
+                            if await self.chain.seat(terms, me) is None:
+                                raise
+                            break  # it was bought in that very second
+                        self.spent -= most
+                        raise TooFew(f"not enough people joined at {at_most}. The money is back")
+                    else:
+                        await asyncio.sleep(every)
+                self.bought.append(terms)
+                self._seen[str(target)] = terms
+            else:
+                self._seen[str(target)] = await self._pay(response.json())
+            return await self._wait_for(target)
+
+    async def _complete(self, terms: Terms) -> bool:
+        waiting = [p["most"] for p in await self.chain.waiting(terms)]
+        had = (await self.chain.quote(terms))["buyers"]
+        return any(sum(m >= each(terms.price, terms.floor, had + k) for m in waiting) >= k for k in range(1, len(waiting) + 1))
+
+    async def money_back(self) -> int:
+        """Collects everything that is ours: refunds from sellers who did not deliver, and
+        what later buyers paid back. Returns how much came, in stroops."""
+        came, me = 0, self.keypair.public_key
+        for terms in list(self.bought):
+            seat, quote = await self.chain.seat(terms, me), await self.chain.quote(terms)
+            if seat and quote["until"] and quote["until"] < time.time():
+                came += seat["paid"] - seat["back"]
+                while await self.chain.seat(terms, me):
+                    await self.chain.refund(self.keypair, terms)
+                seat = None
+            elif seat and seat["owed"]:
+                came += seat["owed"]
+                await self.chain.claim(self.keypair, terms, me)
+            if seat is None:
+                self.bought.remove(terms)
+        return came
 
     async def get_when(self, url: str, at_most: str, *, patience: float, every: float = 10) -> httpx.Response:
         """Buys as soon as the price has fallen to `at_most`. Gives up after `patience` seconds.
@@ -96,7 +212,7 @@ class Buyer:
 
     async def look(self, url: str) -> dict:
         """What it costs now, how many have it, and what the seller promises. Buys nothing."""
-        response = await self.http.get(url)
+        response = await self._open(httpx.URL(url), signed=False)
         if response.status_code != 402:
             return {"url": url, "for_sale": False, "status": response.status_code}
         terms = self._terms(response.json())
@@ -104,7 +220,7 @@ class Buyer:
         return {
             "url": url, "for_sale": True, "price_now": from_stroops(quote["next"]),
             "first_price": from_stroops(terms.price), "never_below": from_stroops(terms.floor),
-            "buyers": quote["buyers"], "refund_if_not_delivered_in_seconds": terms.wait or None,
+            "buyers": quote["buyers"], "waiting_for_a_group": len(await self.chain.waiting(terms)), "refund_if_not_delivered_in_seconds": terms.wait or None,
             "sha256": quote["print"].hex() if quote["print"] else None,
         }
 
@@ -117,27 +233,45 @@ class Buyer:
             raise BadOffer("the seller uses another network or another contract")
         if terms.token != self.token:
             raise BadOffer("the seller wants another asset")
+        if not self.trust_seller and not 0 < terms.wait <= self.longest_wait:
+            raise BadOffer("the seller promises no refund in time. Set trust_seller=True to buy anyway")
         return terms
 
-    async def _pay(self, offer: dict) -> None:
-        terms = self._terms(offer)
-        # The price comes from the contract. What the seller says it is does not matter.
-        price = (await self.chain.quote(terms))["next"]
+    def _afford(self, price: int) -> None:
         if price > self.max_per_item:
             raise OverBudget(f"{from_stroops(price)} is over the limit for one item")
         if self.spent + price > self.budget:
             raise OverBudget(f"{from_stroops(price)} would go over the budget")
+
+    async def _pay(self, offer: dict) -> Terms:
+        terms = self._terms(offer)
+        # The price comes from the contract. What the seller says it is does not matter.
+        price = (await self.chain.quote(terms))["next"]
+        self._afford(price)
         before = await self.chain.buyers(terms)
         most = sorted((b for b in before), key=lambda b: -(b["paid"] - b["back"]))[:PAY_BACK]
         # Counted before sending: a lost connection can still mean a payment.
         self.spent += price
         await self.chain.buy(self.keypair, terms, price, [b["buyer"] for b in most])
         self.bought.append(terms)
+        return terms
 
     async def really_spent(self) -> int:
         """What everything has cost by now, in stroops. It goes down as others buy."""
         seats = [await self.chain.seat(t, self.keypair.public_key) for t in self.bought]
         return sum(s["paid"] - s["back"] - s["owed"] for s in seats if s)
+
+
+async def _must_be_public(url: httpx.URL) -> None:
+    """Stops a web page from making an assistant ask machines that only this computer can reach."""
+    found = []
+    if url.scheme in ("http", "https") and url.host:
+        try:
+            found = await asyncio.to_thread(socket.getaddrinfo, url.host, url.port or 443, type=socket.SOCK_STREAM)
+        except OSError:
+            pass
+    if not found or not all(ipaddress.ip_address(f[4][0].split("%")[0]).is_global for f in found):
+        raise BadOffer(f"{url.host or url} is not a public address")
 
 
 async def _main() -> int:

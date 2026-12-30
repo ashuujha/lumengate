@@ -37,9 +37,18 @@ After *n* buyers each has paid `floor + (price - floor) / n`.
 
 ## Why
 
-An AI report or a dataset costs a lot to make once and nothing to copy. Today every buyer pays the full price again, and whoever
-buys first is a fool for not waiting. Here, waiting saves nothing if others come: the first and the tenth end up with the same
-bill. The seller is paid in full by the first sale and earns a little on each later one.
+A good report can cost thousands, and [people who cannot justify that alone go looking for a way
+around it](https://www.searchfunder.com/post/access-to-industry-reports-other-than-ibisworld). Making it costs the seller once.
+Copying it costs nothing. Yet every buyer pays the full price again, and whoever buys first is a fool for not waiting.
+
+Lumengate removes both problems:
+
+- **Going first costs nothing extra if others follow.** The first and the tenth buyer end up with the same bill.
+- **Nobody has to go first.** Join a group: lock the most you would pay. The contract buys for everybody as soon as enough people
+  are in for nobody to pay more than their limit. Leave whenever you like.
+
+It is for things that several people want and that are worth a few dollars or more: research, datasets, study notes, expensive AI
+reports. It is not for calls that cost a fraction of a cent. There a shared price saves less than the network fee.
 
 ## Judge it in one minute
 
@@ -50,7 +59,9 @@ Everything below is a real transaction on testnet.
 | [A fresh report](https://lumengate.vercel.app/new), then **Play the demo** | Seven people buy it, two of them at the same moment. The first one falls from 10 to 2.29 |
 | Scan the code there with your phone and buy it | Then let somebody else buy, and your phone tells you what came back |
 | [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
-| [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Eight attacks on the contract, and what stopped each one |
+| [The same report as a group](https://lumengate.vercel.app/report/paid-apis-on-stellar?room=group), then type 3 and **Join a group** | It waits for five people. Send in test people, and all five get it for 2.80 at once |
+| [Sell something](https://lumengate.vercel.app/lumengate/sell) | Paste a text or a private link, get a payment link. No account, no code |
+| [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Ten attacks on the contract, and what stopped each one |
 
 ## Try it on your computer
 
@@ -59,8 +70,8 @@ pip install -e '.[dev]'
 uvicorn examples.shop:app
 ```
 
-Open http://localhost:8000. Press **Buy it with free test money**: no wallet is needed. Then press **Send in 3 test buyers** and
-watch your own cost fall. **Big screen** shows the same thing with a code for other people's phones.
+Open http://localhost:8000 and buy something **with free test money**: no wallet is needed. Then press **Send in 3 test buyers** and
+watch your own cost fall. **Live view** shows the same thing with a code for other people's phones.
 
 To replay the whole story on testnet: `python scripts/testnet.py`
 
@@ -70,7 +81,11 @@ A script or an AI agent buys within limits that the seller cannot move:
 buyer = Buyer(secret, max_per_item="10", budget="50")     # from lumengate.buyer
 answer = await buyer.get("https://shop.example/report")
 answer = await buyer.get_when(url, at_most="3", patience=3600)   # waits until the price has fallen
+answer = await buyer.join(url, at_most="3", patience=3600)       # buys together with others, or not at all
+await buyer.money_back()                                         # refunds, and what later buyers paid back
 ```
+
+It refuses sellers who promise no refund, and it compares what it got with the fingerprint that the seller put on the ledger.
 
 Claude and other assistants can do the same through MCP: `LUMENGATE_SECRET=S... python -m lumengate.mcp`
 
@@ -88,12 +103,18 @@ are down. The keeper key can confirm a delivery and nothing else.
 **The contract is the database.** The server keeps no list of payments and no key. Lose its disk and every buyer still has what
 they bought.
 
+**Answers that get old.** `@gate.share("1", every=3600)` sells a new edition every hour, each with its own buyers.
+
+**Selling without code.** `Lumengate(..., links=True)` adds a page where anybody can sell a text. The link holds the text, encrypted
+with a key of the shop, so the shop stores nothing. The money goes to the author's account.
+
 **There is no owner, no admin and no upgrade.** An item is the hash of its terms. A new price is a new item, so nobody can change
 the deal for people who already paid.
 
 What the tests check:
 
-- The contract can always pay everyone it owes, over 60 random histories
+- After each of 12,000 random steps through every function, the contract holds exactly what it owes, to the last stroop
+- A group never buys while anybody in it would pay more than their limit, and small pledges cannot block it
 - A seller who invents early buyers earns less, and a buyer who buys twice pays more
 - Two people who buy at the same moment both succeed, at the right prices
 - A closed account blocks nobody, and its money waits for it
@@ -102,9 +123,25 @@ What the tests check:
 - A signature for one site is useless on another
 - An agent never pays more than the contract asks, whatever the seller says
 
+### What we found when we attacked it ourselves
+
+All of these worked once. Each is now a [test](tests/test_attacks.py).
+
+| The attack | Now |
+|---|---|
+| Pay the contract, never open the answer, take the refund. The item was closed to everybody else, for free | The next visitor's request delivers it, or refunds it and sells it again |
+| Get a signature on another site, then send it here with a false `Host` header | A shop has to know its own address |
+| Change the answer after the first sale | Buyers compare it with the ledger. The page asks the contract, not the seller |
+| Read in the shop's list what other people had looked up | The list shows only what the seller put there |
+| Send an AI assistant to an address inside the home network | Public addresses only |
+| Put the payment page inside another site | Blocked by the page's security policy |
+
+We also found that `?utm_source=x` made a new item at the full price. Parameters that the route does not know no longer count.
+
 ## Is this new?
 
-We looked on 30 December 2026. Paying early buyers back is an old idea: US patent 6131085 describes a form of it.
+We looked on 30 December 2026. Neither paying early buyers back nor buying in a group is a new idea:
+US patent 6131085 describes a form of the first. We found no other project that does both for web pages, without a deadline.
 
 | | Sells | The price falls | It closes |
 |---|---|---|---|
@@ -119,7 +156,12 @@ We looked on 30 December 2026. Paying early buyers back is an old idea: US paten
 - **The contract knows that something was delivered, not that it is good.** A seller can deliver rubbish on time and be paid. The
   fingerprint on the ledger is the same for everybody, so it can be proved what was sold.
 - **A buyer can still copy the answer to a friend**, as with anything digital.
-- If nobody else comes, the first buyer has paid the full price.
+- If nobody else comes, somebody who bought alone has paid the full price. A group simply does not buy.
+- The price falls slowly after the first few buyers. Ten thousand buyers never bring it below the floor.
+- One person can pose as several buyers. That never pays for them, but the number of buyers is not a number of people.
+- Editions and texts are kept by the shop's server. If it loses them, old editions are gone, and other answers are made again.
+  When the new copy differs, buyers are told.
+- An agent's budget counts from when the program starts, not across restarts.
 - Ordinary x402 clients cannot pay the `equal-share` scheme. Use `lumengate.buyer` or the page.
 - Money that waits in the contract could be taken by an issuer who can claw back its own asset. XLM has no issuer.
 - Freighter is built in, but only the test wallet was tried in a real browser.
@@ -130,15 +172,18 @@ We looked on 30 December 2026. Paying early buyers back is an old idea: US paten
 `devnet/` is a Stellar network in one process. It runs the compiled contract on Stellar's own engine, so the tests need no internet.
 
 ```bash
-cargo test                                            # 19 contract tests
+cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 17 tests of the shop, the buyer and the contract together
+pytest                                                # 35 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 125 ways with `cargo mutants`. The tests caught 115 and 6 did not compile. Of the 4 that got
 through, 3 change nothing that matters (such as sending a payment of zero) and 1 changes how long entries stay awake.
 
 GitHub also [checks](.github/workflows/verify.yml) that the contract on testnet is built from this code.
+
+[docs/STRESS.md](docs/STRESS.md) has the numbers of a crowd on the real test network: everybody buying in the same second, a group of
+20, mass refunds and a flood of requests.
 
 The local network does not measure computing cost. That gap let one bug through, which the run on testnet found.

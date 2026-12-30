@@ -21,19 +21,40 @@ def build(buyer: Buyer) -> MCPServer:
 
     @server.tool()
     async def look(url: str) -> dict:
-        """See what a page costs right now and how many people have bought it. Buys nothing."""
-        return await buyer.look(url)
+        """See what a page costs right now, how many people have bought it, and how many
+        are waiting to buy it together. Buys nothing."""
+        try:
+            return await buyer.look(url)
+        except LumengateError as exc:
+            return {"error": str(exc)}
 
     @server.tool()
     async def buy(url: str) -> dict:
         """Buy a page and return it. Pages bought before are returned for nothing.
         The price falls for every buyer each time somebody else buys the same page."""
+        return await pay(buyer.get(url))
+
+    @server.tool()
+    async def join(url: str, at_most: str, minutes: int = 5) -> dict:
+        """Buy a page together with others, for `at_most` or less. When not enough people
+        join within that time, nothing is bought and the money comes back."""
+        return await pay(buyer.join(url, at_most, patience=min(max(minutes, 1), 60) * 60))
+
+    async def pay(purchase) -> dict:
         before = buyer.spent
         try:
-            response = await buyer.get(url)
+            response = await purchase
         except LumengateError as exc:
-            return {"error": str(exc)}
-        return {"status": response.status_code, "paid": from_stroops(buyer.spent - before), "content": response.text}
+            return {"error": str(exc), "paid": from_stroops(buyer.spent - before)}
+        said = {"status": response.status_code, "paid": from_stroops(buyer.spent - before), "content": response.text}
+        if not response.is_success and buyer.spent > before:
+            said["note"] = "Paid, but the seller has not delivered. Ask again later, or use money_back after the time is over."
+        return said
+
+    @server.tool()
+    async def money_back() -> dict:
+        """Collect refunds from sellers who did not deliver, and what later buyers paid back."""
+        return {"came_back": from_stroops(await buyer.money_back())}
 
     @server.tool()
     async def spent() -> dict:
@@ -50,4 +71,5 @@ if __name__ == "__main__":
         max_per_item=os.environ.get("LUMENGATE_MAX", "10"),
         budget=os.environ.get("LUMENGATE_BUDGET", "20"),
         network=os.environ.get("LUMENGATE_NETWORK", "testnet"),
+        local=os.environ.get("LUMENGATE_LOCAL") == "1",
     )).run()

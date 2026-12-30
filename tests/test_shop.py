@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import time
 
 import httpx
 import pytest
@@ -9,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Response
 from stellar_sdk import Keypair, scval
 
 from lumengate import Lumengate, proof
-from lumengate.buyer import BadOffer, Buyer, OverBudget
+from lumengate.buyer import BadOffer, Buyer, OverBudget, TooFew
 from lumengate.chain import Chain, Terms
 from lumengate.errors import Refused
 from lumengate.money import STROOPS, to_stroops
@@ -31,7 +32,7 @@ class Shop:
     def new_gate(self, app, name=None):
         self.name = name or f"shop {next(counter)}"
         gate = Lumengate(self.seller.public_key, name=self.name, keeper=self.keeper.secret, contract=self.net["contract"],
-                         rpc=self.net["rpc"], http=self.http)
+                         rpc=self.net["rpc"], http=self.http, origin="http://shop", links=True)
         gate.init_app(app)
 
         @app.get("/report")
@@ -52,6 +53,17 @@ class Shop:
         @gate.share("3", deliver_within=0)
         def plain():
             return {"plain": True}
+
+        @app.get("/quick")
+        @gate.share("10", deliver_within=1)
+        async def quick():
+            return {"quick": True}
+
+        @app.get("/news")
+        @gate.share("1", every=60)
+        async def news():
+            self.runs += 1
+            return {"run": self.runs}
 
         @app.get("/slow")
         @gate.share("10", deliver_within=1)
@@ -163,7 +175,7 @@ def test_each_url_is_its_own_thing(shop):
         assert (await b.get("http://shop/fixed/7")).text == "number 7"
         assert b.spent == 22 * STROOPS
         names = [i["resource"] for i in (await shop.http.get("http://shop/lumengate/routes")).json()]
-        assert names == ["/report", "/plain", "/slow", "/fixed/7", "/report?q=y", "/report?q=x"]
+        assert names == ["/report", "/plain", "/quick", "/news?edition=" + str(int(time.time()) // 60), "/slow"]
     go(story())
 
 
@@ -296,7 +308,7 @@ def test_no_answer_means_all_the_money_back(shop):
             await shop.chain.refund(shop.keeper, terms)
         await asyncio.sleep(2.2)
         with pytest.raises(Refused, match="only refunds"):
-            await shop.buyer().get("http://shop/slow")
+            await shop.chain.buy(shop.person(), terms, 10 * STROOPS, [])
         await shop.chain.refund(shop.keeper, terms)
         assert await shop.chain.buyers(terms) == []
         for one in (a, b):
@@ -350,4 +362,84 @@ def test_an_assistant_can_buy_within_its_limit(shop):
         assert "budget" in (await use("buy", url="http://shop/report?q=2"))["error"]
         await shop.buyer().get("http://shop/report")
         assert (await use("spent")) == {"paid": "10", "cost_by_now": "5.5", "budget": "12"}
+    go(story())
+
+
+def test_five_people_buy_together_what_none_would_buy_alone(shop):
+    async def story():
+        start = await shop.balance(shop.seller.public_key)
+        five = [shop.buyer() for _ in range(5)]
+        answers = await asyncio.gather(*(b.join("http://shop/report", "3", patience=60, every=0.2) for b in five))
+        assert {a.text for a in answers} == {'{"q":"a","run":1}'}
+        assert [b.spent for b in five] == [3 * STROOPS] * 5
+        for b in five:
+            assert await b.really_spent() == to_stroops("2.8")
+            assert await b.money_back() == to_stroops("0.2")
+        assert await shop.balance(shop.seller.public_key) - start == 14 * STROOPS
+        assert await shop.balance(shop.net["contract"]) >= 0
+    go(story())
+
+
+def test_a_group_that_does_not_come_together_costs_nothing(shop):
+    async def story():
+        two = [shop.buyer(), shop.buyer()]
+        r = await asyncio.gather(*(b.join("http://shop/report", "3", patience=1, every=0.2) for b in two), return_exceptions=True)
+        assert [type(x) for x in r] == [TooFew] * 2 and [b.spent for b in two] == [0, 0]
+        assert 10_000 * STROOPS - await shop.balance(two[0].keypair.public_key) < STROOPS  # fees
+        with pytest.raises(BadOffer, match="never"):
+            await two[0].join("http://shop/report", "1", patience=1)
+        with pytest.raises(OverBudget):
+            await shop.buyer(max_per_item="2").join("http://shop/report", "3", patience=1)
+        assert (await shop.buyer().join("http://shop/report", "10", patience=1)).status_code == 200
+    go(story())
+
+
+def test_editions(shop, monkeypatch):
+    async def story():
+        clock = [int(time.time()) // 60 * 60 + 55]
+        import lumengate.gate
+        from types import SimpleNamespace
+        monkeypatch.setattr(lumengate.gate, "time", SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic))
+        old = clock[0] // 60
+        a, b = shop.buyer(), shop.buyer()
+        first = await a.get("http://shop/news")
+        assert str(first.url).endswith(f"/news?edition={old}")
+        late = (await shop.http.get(f"http://shop/news?edition={old}&x=1")).json()
+        assert late["accepts"][0]["extra"]["buyers"] == 1
+        clock[0] += 20
+        second = await b.get("http://shop/news")
+        assert second.json() != first.json() and b.spent == STROOPS  # a new edition, a new first buyer
+        assert (await a.get(str(first.url))).json() == first.json() and a.spent == STROOPS
+        for wrong in (old + 2, old - 1, "x", "-1", "01", "\u0661"):
+            assert (await shop.http.get("http://shop/news", params={"edition": wrong})).status_code == 404
+    go(story())
+
+
+def test_anybody_can_sell_a_text(shop):
+    async def story():
+        author = shop.person()
+        before = await shop.balance(author.public_key)
+        form = {"title": "My notes", "text": "The answer is 42 \u2713", "price": "4", "floor": "1", "pay_to": author.public_key}
+
+        async def make(**change):
+            return await shop.http.post("http://shop/lumengate/sell", json={**form, **change})
+        made = (await make()).json()
+        page = await shop.http.get(made["url"], headers={"Accept": "text/html"})
+        assert page.status_code == 402 and "My notes" in page.text and "The answer" not in page.text
+        a, b = shop.buyer(), shop.buyer()
+        assert (await a.get(made["url"])).text == form["text"]
+        assert (await b.get(made["url"])).text == form["text"]
+        assert await shop.balance(author.public_key) == before + 5 * STROOPS
+        assert await a.really_spent() == to_stroops("2.5")
+        assert (await shop.http.get("http://shop/lumengate/live", params={"resource": made["resource"]})).status_code == 200
+        assert made["resource"] not in (await shop.http.get("http://shop/lumengate/routes")).text
+        for change in ({"title": ""}, {"title": "x" * 81}, {"text": " "}, {"text": "x" * 4001}, {"price": "0"}, {"price": "-1"},
+                       {"price": "abc"}, {"floor": "5"}, {"pay_to": "G"}, {"pay_to": Keypair.random().public_key},
+                       {"title": 5}, {"text": None}, {"price": "1e400"}, {"price": "nan"}, {"text": "x" * 50_000}):
+            assert (await make(**change)).status_code == 400, change
+        for body in (b"", b"[]", b"{", b"5", b"\xff"):
+            assert (await shop.http.post("http://shop/lumengate/sell", content=body)).status_code == 400
+        end = made["resource"]
+        for wrong in ("/s/", "/s/x", end[:-1], end + "A", end[:-1] + ("A" if end[-1] != "A" else "B"), "/s/%F0%9F%98%80"):
+            assert (await shop.http.get("http://shop" + wrong)).status_code == 404, wrong
     go(story())

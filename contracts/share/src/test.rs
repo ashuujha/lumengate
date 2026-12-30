@@ -435,3 +435,139 @@ fn a_purchase_keeps_everything_awake_for_sixty_days() {
         assert_eq!(w.env.storage().instance().get_ttl(), LIVE);
     });
 }
+
+#[test]
+fn a_group_buys_only_when_everybody_is_at_or_below_their_limit() {
+    let w = promised(10 * ONE, ONE);
+    let crowd: List<Address> = (0..5).map(|_| w.person()).collect();
+    for (i, p) in crowd.iter().take(4).enumerate() {
+        assert_eq!(w.share.join(p, &w.terms, &(3 * ONE)), i as u32 + 1);
+        assert_eq!(w.share.try_start(&w.terms), Err(Ok(Error::TooFew.into())));
+    }
+    assert_eq!((w.share.quote(&w.terms).buyers, w.held()), (0, 12 * ONE));
+    w.share.join(&crowd[4], &w.terms, &(3 * ONE));
+    assert_eq!(w.share.start(&w.terms), 5);
+    assert_eq!(w.share.waiting(&w.terms).len(), 0);
+    // Ten for the seller from the first sale and one from each later one, shared by five.
+    assert_eq!(w.share.deliver(&w.terms, &w.print()), 14 * ONE);
+    for p in &crowd {
+        assert_eq!(w.share.claim(&w.terms, p), ONE / 5);
+        assert_eq!(w.spent(p), 28 * ONE / 10);
+    }
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn a_group_takes_who_fits_and_the_others_go_on_waiting() {
+    let w = world(12 * ONE, 0);
+    let (rich, a, b, poor) = (w.person(), w.person(), w.person(), w.person());
+    w.buy(&rich, &[]);
+    w.share.join(&poor, &w.terms, &(2 * ONE));
+    w.share.join(&a, &w.terms, &(4 * ONE));
+    assert_eq!(w.share.try_start(&w.terms), Err(Ok(Error::TooFew.into())));
+    w.share.join(&b, &w.terms, &(5 * ONE));
+    assert_eq!(w.share.start(&w.terms), 2); // three owners now, 4 each
+    assert_eq!(w.share.waiting(&w.terms), vec![&w.env, Pledge { buyer: poor.clone(), most: 2 * ONE }]);
+    assert_eq!(w.share.claim(&w.terms, &rich), 8 * ONE);
+    assert_eq!((w.share.claim(&w.terms, &a), w.share.claim(&w.terms, &b)), (0, ONE));
+    assert_eq!(w.money.balance(&w.terms.seller), 12 * ONE);
+    // Six more would bring it to 12/7, below 2. Two of them are enough with him: 12/6.
+    for _ in 0..2 {
+        w.buy(&w.person(), &[]);
+    }
+    assert_eq!(w.share.start(&w.terms), 1);
+    assert_eq!(w.spent(&poor), 2 * ONE);
+}
+
+#[test]
+fn a_group_after_the_delivery_pays_the_seller_at_once() {
+    let w = promised(10 * ONE, ONE);
+    w.buy(&w.person(), &[]);
+    w.share.deliver(&w.terms, &w.print());
+    for _ in 0..3 {
+        w.share.join(&w.person(), &w.terms, &(4 * ONE));
+    }
+    assert_eq!(w.share.start(&w.terms), 3);
+    assert_eq!(w.money.balance(&w.terms.seller), 13 * ONE);
+    assert_eq!(w.held(), w.owed());
+}
+
+#[test]
+fn leaving_a_group_costs_nothing_and_nobody_else_can_do_it_for_you() {
+    let w = world(10 * ONE, 0);
+    let (a, thief) = (w.person(), w.person());
+    assert_eq!(w.share.try_leave(&a, &w.terms), Err(Ok(Error::NotWaiting.into())));
+    w.share.join(&a, &w.terms, &ONE);
+    assert_eq!(w.share.try_join(&a, &w.terms, &ONE), Err(Ok(Error::AlreadyWaiting.into())));
+    w.env.mock_auths(&[MockAuth {
+        address: &thief,
+        invoke: &MockAuthInvoke { contract: &w.share.address, fn_name: "leave", args: (&a, &w.terms).into_val(&w.env), sub_invokes: &[] },
+    }]);
+    assert!(w.share.try_leave(&a, &w.terms).is_err());
+    assert!(w.share.try_join(&a, &w.terms, &ONE).is_err());
+    w.env.mock_all_auths();
+    assert_eq!(w.share.leave(&a, &w.terms), ONE);
+    assert_eq!((w.spent(&a), w.held()), (0, 0));
+}
+
+#[test]
+fn limits_that_make_no_sense() {
+    let w = world(10 * ONE, ONE);
+    let a = w.person();
+    assert_eq!(w.share.try_join(&a, &w.terms, &ONE), Err(Ok(Error::PaidTooLittle.into())));
+    assert_eq!(w.share.try_join(&a, &w.terms, &(10 * ONE + 1)), Err(Ok(Error::BadTerms.into())));
+    w.buy(&a, &[]);
+    assert_eq!(w.share.try_join(&a, &w.terms, &(5 * ONE)), Err(Ok(Error::AlreadyBought.into())));
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn a_full_group_cannot_be_blocked_with_small_change() {
+    let w = world(100 * ONE, 0);
+    let spam: List<Address> = (0..20).map(|_| w.person()).collect();
+    for (i, p) in spam.iter().enumerate() {
+        w.share.join(p, &w.terms, &(i as i128 + 1));
+    }
+    assert_eq!(w.share.try_join(&w.person(), &w.terms, &1), Err(Ok(Error::Full.into())));
+    let honest: List<Address> = (0..20).map(|_| w.person()).collect();
+    w.mint.set_authorized(&spam[0], &false); // cannot be paid, so its money waits
+    for p in &honest {
+        assert_eq!(w.share.join(p, &w.terms, &(5 * ONE)), 20);
+    }
+    assert!(spam[1..].iter().all(|p| w.spent(p) == 0));
+    w.mint.set_authorized(&spam[0], &true);
+    assert_eq!(w.share.collect(&w.terms.token, &spam[0]), 1);
+    assert_eq!(w.share.start(&w.terms), 20);
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn whoever_stops_waiting_and_buys_alone_gets_the_locked_money_back() {
+    let w = promised(10 * ONE, 0);
+    let (a, b) = (w.person(), w.person());
+    w.share.join(&a, &w.terms, &(5 * ONE));
+    w.buy(&a, &[]);
+    w.share.join(&b, &w.terms, &(5 * ONE));
+    assert_eq!(w.spent(&a), 15 * ONE);
+    assert_eq!(w.share.start(&w.terms), 1);
+    w.share.claim(&w.terms, &a);
+    assert_eq!((w.spent(&a), w.spent(&b)), (5 * ONE, 5 * ONE));
+}
+
+#[test]
+fn a_group_gets_refunds_too_and_cannot_start_when_the_seller_is_late() {
+    let w = promised(10 * ONE, ONE);
+    let crowd: List<Address> = (0..5).map(|_| w.person()).collect();
+    for p in &crowd {
+        w.share.join(p, &w.terms, &(3 * ONE));
+    }
+    w.share.start(&w.terms);
+    let late = w.person();
+    w.share.join(&late, &w.terms, &(3 * ONE));
+    w.at(1_601);
+    assert_eq!(w.share.try_start(&w.terms), Err(Ok(Error::TooLate.into())));
+    assert_eq!(w.share.refund(&w.terms, &40), 0);
+    assert!(crowd.iter().all(|p| w.spent(p) == 0));
+    assert_eq!(w.share.leave(&late, &w.terms), 3 * ONE);
+    assert_eq!(w.held(), 0);
+}

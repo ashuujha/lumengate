@@ -42,6 +42,7 @@ async def main() -> None:
 
         seller = await person()
         os.environ["PAY_TO"] = seller.public_key
+        os.environ["ORIGIN"] = "http://shop"
         os.environ["SHOP_NAME"] = f"testnet run {int(time.time())}"  # so that it starts with no buyers
         from examples.shop import app, gate
 
