@@ -2,37 +2,34 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumengate</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+<title>Lumengate</title>
+<link rel="icon" href="__WEB__/icon.svg"><link rel="stylesheet" href="__WEB__/style.css">
 </head>
 <body>
-<header class="banner">
-  <picture class="world"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
-  <div class="top"><span class="soft" id="shop"></span><a id="live" href="#">Big screen</a></div>
-  <h1 id="title"></h1>
-  <p class="big" id="number"></p>
-  <p class="say" id="say"></p>
-</header>
-<main data-page="buy">
-  <button id="claim" class="quiet" hidden></button>
-  <button id="invite" hidden></button>
-  <section class="card" id="late" hidden><h2 id="late-title"></h2><p id="late-say"></p><button id="refund" hidden>Get my money back</button><p class="status" id="late-status" role="status"></p></section>
-
-  <section class="card" id="pay">
-    <button id="test" hidden>Buy it with free test money</button>
-    <button id="wallet">Buy it with Freighter</button>
-    <p class="status" id="status" role="status"></p>
-  </section>
-
-
-  <section class="card">
-    <h2 id="chart-title"></h2>
-    <div class="scene"><div id="chart"></div></div>
-    <button id="more" class="quiet" hidden>Send in 3 test buyers</button>
-    <p class="status" id="more-status" role="status" hidden></p>
-  </section>
-  <section class="card" id="got" hidden><h2>Here it is</h2><div id="body"></div><p class="soft" id="same" style="margin-top:12px;font-size:.9rem"></p></section>
-  <p class="soft" style="margin-top:18px;font-size:.92rem"><span id="split"></span> <b id="promise"></b> <a id="contract" target="_blank" rel="noopener">See the contract</a> · <a id="cheat">Try to cheat it</a></p>
+<header class="bar"><div class="wrap"><a class="brand" href="__ROOT__/lumengate"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#0c1512"/><path d="M7 19v-8M13 19v-8M19 19v-8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Lumengate</a><a id="cheat" class="far">Security test</a><a id="live">Live view</a></div></header>
+<main data-page="buy" class="wrap page">
+  <div class="title"><div><h1 id="title"></h1><p class="soft" id="chart-title"></p></div></div>
+  <div class="split">
+    <div>
+      <section class="card" id="got" hidden><div class="head"><h2>Your purchase</h2><span class="badge good" id="same"></span></div><div id="body"></div></section>
+      <section class="card"><div class="head"><h2>What each buyer has paid</h2></div><div id="chart"></div><div class="legend"><span><i></i>What it has cost them</span><span><i class="b"></i>Paid at first, then came back</span></div>
+        <div class="row pick"><button id="more" class="quiet" hidden>Send in 3 test buyers</button></div><p class="status" id="more-status" role="status"></p></section>
+    </div>
+    <aside class="side first">
+      <section class="card">
+        <p class="small soft" id="number-label">Price now</p>
+        <p class="big" id="number"></p>
+        <p class="say" id="say"></p>
+        <button id="claim" class="full" hidden></button>
+        <button id="invite" class="full" hidden></button>
+        <div id="pay"><button id="test" class="full" hidden>Buy with free test money</button><button id="wallet" class="full">Buy with Freighter</button><p class="status" id="status" role="status"></p></div>
+        <div id="late" class="note" hidden style="display:block"><h2 id="late-title"></h2><p id="late-say"></p><button id="refund" class="full" hidden>Get my money back</button><p class="status" id="late-status" role="status"></p></div>
+        <p class="note"><span><span id="split"></span> <span id="promise"></span></span></p>
+      </section>
+    </aside>
+  </div>
 </main>
+<footer><div class="wrap"><span>Stellar test network. Play money only. This code has not been audited.</span><a id="contract" target="_blank" rel="noopener">Contract on Stellar</a></div></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script src="__WEB__/stellar-base.min.js"></script>
 <script src="__WEB__/freighter-api.min.js"></script>

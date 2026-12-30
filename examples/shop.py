@@ -31,7 +31,7 @@ gate = Lumengate(
     name=os.environ.get("SHOP_NAME", "Lumengate"),
     answers=os.environ.get("ANSWERS", ":memory:"),
     origin=os.environ.get("ORIGIN"),
-    welcome=("See it work in one minute", "/new"),
+    welcome=("Try the live demo", "/new"),
     # Only for a local network. Without them it is Stellar testnet.
     contract=os.environ.get("CONTRACT"),
     rpc=os.environ.get("RPC_URL"),
@@ -50,7 +50,7 @@ gate.init_app(app)
 
 
 @app.get("/report/paid-apis-on-stellar")
-@gate.share("10", floor="1", title="Who charges for what on Stellar")
+@gate.share("10", floor="1", title="Paid APIs on Stellar: who does what")
 async def report(room: str = ""):
     """What nine projects around paid APIs and group purchases do."""
     return json.loads((Path(__file__).parent / "report.json").read_text("utf-8"))

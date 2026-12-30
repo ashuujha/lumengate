@@ -2,9 +2,6 @@
 name: testnet
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["contracts/share/src/lib.rs", "scripts/testnet.py", ".github/workflows/testnet.yml"]
 permissions:
   contents: write
 concurrency: testnet

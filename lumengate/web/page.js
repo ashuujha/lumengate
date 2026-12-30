@@ -9,33 +9,35 @@
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const liveUrl = (resource) => `${data.root}/lumengate/live?resource=${encodeURIComponent(resource)}`;
 
-  // The lanterns over the lake: a small show of the rule, with the numbers of the text.
-  function floating() {
+  const bar = (label) => make("div", { className: "col" }, make("div", { className: "net" }, make("span", { textContent: label || "" })));
+
+  // The example in the header: the rule, with the numbers of the text below it.
+  function example() {
     const columns = make("div", { className: "columns" });
     $("float").append(columns);
     const each = (n) => 1 + 9 / n;
+    const say = (v) => money(v * 1e7);
     let n = 0;
     const next = () => {
       if (document.hidden && n) return;
-      if (n === 7) { n = 0; columns.replaceChildren(); }
+      if (n === 8) { n = 0; columns.replaceChildren(); }
       n += 1;
-      const c = make("div", { className: "col" }, make("span"));
-      c.style.height = `${each(Math.max(n - 1, 1)) * 10}%`;
+      const c = bar();
+      c.dataset.paid = each(n);
+      c.style.height = `${each(n) * 10}%`;
       columns.append(c);
       requestAnimationFrame(() => requestAnimationFrame(() => [...columns.children].forEach((x) => {
-        x.style.height = `${each(n) * 10}%`;
-        x.firstChild.textContent = money(each(n) * 1e7);
+        x.firstChild.style.height = `${(each(n) / x.dataset.paid) * 100}%`;
+        x.querySelector("span").textContent = say(each(n));
       })));
+      $("x-n").textContent = n; $("x-each").textContent = say(each(n)); $("x-next").textContent = say(each(n + 1)); $("x-sum").textContent = 9 + n;
     };
-    next();
-    if (calm) { next(); next(); next(); return; }
-    setInterval(next, 2300);
-    const front = document.querySelector(".hero .front");
-    addEventListener("scroll", () => { if (scrollY < 1200) front.style.transform = `translateY(${scrollY * -0.12}px)`; }, { passive: true });
+    next(); next(); next();
+    if (calm) { next(); next(); return; }
+    setInterval(next, 2400);
   }
 
   if (page === "shop") {
-    $("shop").textContent = data.shop;
     if (data.welcome) {
       $("welcome").hidden = false;
       $("welcome").textContent = data.welcome[0];
@@ -44,15 +46,17 @@
     for (const item of data.items) {
       const { extra, amount } = item.offer;
       const n = extra.buyers;
-      $("items").append(make("div", { className: "item" },
-        make("h2", { textContent: item.title }), make("strong", { textContent: `${money(amount)} ${item.asset}` }),
-        make("p", { className: "soft", textContent: (item.wait ? "" : "No refund promised. ") + (n ? `${n} ${n === 1 ? "person has" : "people have"} it, for ${money(extra.each)} each so far` : "Nobody has it yet") }),
-        make("div", { className: "links" }, make("a", { href: data.root + item.resource, textContent: "Open it" }),
-          make("a", { href: liveUrl(item.resource), textContent: "Big screen" }))));
+      $("items").append(make("tr", {},
+        make("td", {}, make("strong", { textContent: item.title }), ...(item.wait ? [] : [make("span", { className: "soft small", textContent: " · no refund promised" })])),
+        make("td", { className: "n", textContent: n ? `${n} ${innerWidth < 860 ? (n === 1 ? "buyer" : "buyers") : ""}` : innerWidth < 860 ? "No buyers yet" : "0" }),
+        make("td", { className: "n", textContent: n ? `${innerWidth < 860 ? "each paid " : ""}${money(extra.each)}` : innerWidth < 860 ? "" : "–" }),
+        make("td", { className: "n now" }, make("strong", { textContent: `${money(amount)} ${item.asset}` })),
+        make("td", {}, make("a", { href: data.root + item.resource, textContent: "Open" }), document.createTextNode("\u2003"),
+          make("a", { href: liveUrl(item.resource), textContent: "Live view" }))));
       $("contract").href = `${data.explorer}/contract/${item.offer.payTo}`;
       if (!$("cheat").href) $("cheat").href = `${data.root}/lumengate/cheat?resource=${encodeURIComponent(item.resource)}`;
     }
-    floating();
+    example();
     const sums = () => {
       const [p, n] = [Number($("price").value), Number($("n").value)];
       $("floor").max = p;
@@ -86,50 +90,49 @@
   // ---- The columns: one for each buyer, always as high as what they have paid by now.
   let shown = [];
   let count = 0;
-  let top = Number(terms.price);
+  const top = Number(terms.price);
 
   function draw(buyers, total) {
-    const old = new Map(shown.map((b) => [b.buyer, b]));
+    const old = new Set(shown.map((b) => b.buyer));
     const list = [...buyers].reverse();
-    const fresh = shown.length || count ? list.filter((b) => !old.has(b.buyer)) : [];
     const first = !$("chart").firstChild;
-    const ghost = page === "buy" && !mine(list) && !fixed;
-    top = Number(terms.price);
+    const fresh = first ? [] : list.filter((b) => !old.has(b.buyer));
+    const now = each(Math.max(total, 1));
     $("chart").className = list.length > 14 ? "crowd" : "";
     let columns = $("chart").querySelector(".columns");
-    if (!columns) {
-      $("chart").append(columns = make("div", { className: "columns" }), make("div", { className: "names" }));
-      if (!fixed) columns.append(make("div", { className: "start", textContent: `The first price: ${money(terms.price)}` }));
-    }
+    if (!columns) $("chart").append(columns = make("div", { className: "columns" }), make("div", { className: "names" }));
     const names = columns.nextSibling;
     columns.querySelectorAll(".ghost").forEach((g) => g.remove());
-    const have = new Map([...columns.querySelectorAll(".col")].map((c) => [c.dataset.buyer, c]));
     names.replaceChildren();
-    const now = each(Math.max(total, 1));
+    const have = new Map([...columns.children].map((c) => [c.dataset.buyer, c]));
     for (const b of list) {
       let c = have.get(b.buyer);
+      // What this buyer needed to pay. Change that came straight back does not count.
+      const paid = Math.max(each(b.number), now);
       if (!c) {
-        c = make("div", { className: "col" }, make("span"));
+        c = bar();
         c.dataset.buyer = b.buyer;
-        c.style.height = first ? `${(now / top) * 100}%` : `${(Number(b.paid) / top) * 100}%`;
+        c.dataset.paid = paid;
+        c.style.height = `${(paid / top) * 100}%`;
+        if (first) c.firstChild.style.height = `${(now / paid) * 100}%`;
         columns.append(c);
       }
       have.delete(b.buyer);
       c.classList.toggle("you", b.buyer === me);
-      c.title = `Buyer ${b.number}`;
-      c.firstChild.textContent = money(now);
+      c.title = `Buyer ${b.number}: paid ${money(paid)}, ${money(paid - now)} came back`;
+      c.querySelector("span").textContent = money(now);
       names.append(make("span", { textContent: b.buyer === me ? "You" : b.number }));
     }
     have.forEach((c) => c.remove());
-    if (ghost) {
-      const g = make("div", { className: "col ghost" }, make("span", { textContent: money(each(total + 1)) }));
+    if (!mine(list) && !fixed && list.length < 14) {
+      const g = bar(money(each(total + 1)));
+      g.classList.add("ghost");
       g.style.height = `${(each(total + 1) / top) * 100}%`;
       columns.append(g);
-      names.append(make("span", { textContent: "You?" }));
+      names.append(make("span", { textContent: page === "buy" ? "You?" : "Next" }));
     }
-    const settle = () => list.forEach((b) => {
-      const c = [...columns.children].find((x) => x.dataset.buyer === b.buyer);
-      if (c) c.style.height = `${(now / top) * 100}%`;
+    const settle = () => [...columns.children].forEach((c) => {
+      if (c.dataset.paid) c.firstChild.style.height = `${(now / c.dataset.paid) * 100}%`;
     });
     if (fresh.length && !calm && !fixed && !document.hidden) {
       const from = [...columns.children].filter((c) => fresh.some((b) => b.buyer === c.dataset.buyer));
@@ -145,7 +148,7 @@
     to.slice(-12).forEach((t, i) => {
       const b = t.getBoundingClientRect();
       const coin = make("div", { className: "coin" });
-      coin.style.left = `${a.left + a.width / 2 - 10}px`; coin.style.top = `${a.top - 6}px`;
+      coin.style.left = `${a.left + a.width / 2 - 5}px`; coin.style.top = `${a.top - 5}px`;
       document.body.append(coin);
       const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top - a.top;
       coin.animate([
@@ -200,23 +203,27 @@
 
   const people = (n) => (n === 1 ? "1 person" : `${n} people`);
 
+  const unit = (n) => [money(n), make("small", { textContent: assetCode })];
+
   function tellLive(total, buyers, until) {
-    $("chart-title").textContent = total ? `${people(total)} bought this. Each of them has paid` : "Nobody has bought this yet. The first one pays";
-    big(each(Math.max(total, 1)));
-    $("say").replaceChildren(fixed ? "The price stays the same." : total
-      ? make("span", {}, "The next one pays ", make("b", { textContent: `${money(each(total + 1))} ${assetCode}` }),
-        `, and ${money(each(total + 1) - Number(terms.floor))} of it goes back to them.`)
-      : "Then everybody who comes later gives some of it back.");
-    if (until && total && until < Date.now() / 1000) {
-      $("say").replaceChildren("The seller did not deliver in time. ", make("a", { href: data.root + resource, textContent: "Everybody gets everything back" }), ".");
-    }
-    const row = (b) => {
-      const text = b.number === 1 ? `Buyer 1 paid ${money(terms.price)} to the seller`
-        : `Buyer ${b.number} paid ${money(each(b.number))}, ${money(each(b.number) - Number(terms.floor))} of it for the ${b.number === 2 ? "one" : b.number - 1} before`;
-      return make("li", {}, make("span", { textContent: text }),
-        make("a", { href: `${data.explorer}/account/${b.buyer}`, target: "_blank", rel: "noopener", textContent: "On Stellar" }));
-    };
-    $("feed").replaceChildren(...buyers.slice(0, 6).map(row));
+    const [price, floor] = [Number(terms.price), Number(terms.floor)];
+    $("s-n").textContent = total;
+    total ? big(each(total)) : $("number").replaceChildren("–");
+    $("s-next").replaceChildren(...unit(each(total + 1)));
+    $("s-sum").replaceChildren(...unit(total ? price + (total - 1) * floor : 0));
+    const late = until && total && until < Date.now() / 1000;
+    $("say").replaceChildren(...(late
+      ? ["The seller did not deliver in time. ", make("a", { href: data.root + resource, textContent: "Everybody gets everything back" }), "."]
+      : fixed ? ["A fixed price."] : ["Each new buyer lowers the price for everyone who already paid."]));
+    $("empty").hidden = total > 0;
+    document.querySelector(".feed").hidden = !total;
+    $("feed").replaceChildren(...buyers.slice(0, 8).map((b) => {
+      const paid = each(b.number), sellers = b.number === 1 ? price : floor;
+      return make("tr", {}, make("td", {}, make("strong", { textContent: b.buyer === me ? "You" : `Buyer ${b.number}` })),
+        make("td", { className: "n", textContent: money(paid) }), make("td", { className: "n", textContent: money(sellers) }),
+        make("td", { className: "n", textContent: money(paid - sellers) }),
+        make("td", { className: "hide" }, make("a", { href: `${data.explorer}/account/${b.buyer}`, target: "_blank", rel: "noopener", textContent: "View on Stellar" })));
+    }));
   }
 
   // The seller's money is held until the answer is there. This tells how that stands.
@@ -240,7 +247,9 @@
     tellDelivery(total, quote, seat);
     if (refunded) {
       big(0);
+      $("number-label").textContent = "It cost you";
       $("say").replaceChildren("You paid, nothing came, and ", make("b", { textContent: "you got everything back." }));
+      $("chart-title").textContent = "The seller did not deliver";
       $("invite").hidden = $("claim").hidden = true;
       return;
     }
@@ -256,7 +265,7 @@
       mySeat = seat;
       big(cost);
       $("say").replaceChildren(...(back > 0
-        ? [`You paid ${money(seat.paid)}. `, make("b", { textContent: `${money(back)} came back.` }), " This is what it cost you."]
+        ? [`You paid ${money(seat.paid)}. `, make("b", { textContent: `${money(back)} came back.` }), " The number falls with every new buyer."]
         : fixed ? ["You have paid this. It is yours for good."]
         : ["You have paid this. ", make("b", { textContent: "When others buy, you get some of it back." })]));
       $("claim").hidden = seat.owed <= 0n;
@@ -268,7 +277,9 @@
         : [make("b", { textContent: `${money(Number(quote.next) - Number(terms.floor))} of it goes back to ${total === 1 ? "the person" : `the ${total} people`} before you.` }),
           " When the next one buys, some comes back to you."]));
     }
-    $("chart-title").textContent = total > 1 && !fixed ? `${people(total)} bought this and paid the same` : total ? `${people(total)} bought this` : "What each buyer pays";
+    if (seat && Number(quote.until) && Number(quote.until) < Date.now() / 1000) $("say").replaceChildren("You can have all of it back.");
+    $("chart-title").textContent = total ? `${people(total)} bought this` : "Nobody has bought this yet";
+    $("number-label").textContent = refunded ? "It cost you" : seat ? "It has cost you" : "Price now";
     $("more").hidden = !playMoney || !seat || fixed;
   }
 
@@ -289,7 +300,7 @@
 
   async function robots(n) {
     for (let i = 1; i <= n; i++) {
-      say("more-status", n === 1 ? "A test buyer is on the way…" : `Test buyer ${i} of ${n} is on the way…`);
+      say("more-status", n === 1 ? "A test buyer is paying…" : `Test buyer ${i} of ${n} is paying…`);
       const pair = await chain.testPerson();
       await chain.buy(terms, pair.publicKey(), L.signWith(pair));
       await refresh();
@@ -304,16 +315,16 @@
       await tell(`Somebody needs this today and pays the full ${money(terms.price)}.`);
       await robots(1);
     }
-    await tell("Now a second one buys. Watch the first column.");
+    await tell("A second person buys. The first one gets money back.");
     await robots(1);
     await tell("Three more.");
     await robots(3);
-    say("more-status", "Now two people press the button at the same moment…");
+    say("more-status", "Now two people buy at the same moment…");
     two.push(await chain.testPerson(), await chain.testPerson());
     await Promise.all(two.map((p) => chain.buy(terms, p.publicKey(), L.signWith(p))));
     await refresh();
     const n = count;
-    await tell(`Both got it. ${n} people have it now. The first one paid ${money(terms.price)} and is down to ${money(each(n))}, like everybody else. The seller earned ${money(Number(terms.price) + (n - 1) * Number(terms.floor))}.`, 9000);
+await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(each(n))}.`, 9000);
   }
 
   async function cheat() {
@@ -335,12 +346,12 @@
     let undelivered = t;
     const fresh = () => undelivered;
     const rows = list.map(([name, how]) => {
-      const result = make("p", { className: "result" });
-      $("attacks").append(make("section", { className: "attack" }, make("h2", { textContent: name }), make("p", { className: "soft", textContent: how }), result));
-      return result;
+      const what = make("p", { className: "soft small", textContent: how }), badge = make("span", { className: "badge", textContent: "Not run" });
+      $("attacks").append(make("tr", {}, make("td", {}, make("strong", { textContent: name })), make("td", {}, what), make("td", {}, badge)));
+      return { what, badge, how };
     });
     $("all").onclick = () => busy("status", async () => {
-      rows.forEach((r) => { r.textContent = ""; r.className = "result"; });
+      rows.forEach((r) => { r.what.textContent = r.how; r.badge.textContent = "Not run"; r.badge.className = "badge"; });
       say("status", "Making an honest buyer and a thief…");
       const [a, b] = [await chain.testPerson(), await chain.testPerson()];
       honest = a.publicKey(); thief = b.publicKey();
@@ -355,13 +366,14 @@
         const r = await chain.attack(fn, args, who.publicKey(), L.signWith(who));
         const good = r.stopped && r.sure;
         stopped += good;
-        rows[i].className = `result ${good ? "good" : "bad"}`;
-        rows[i].replaceChildren(!r.stopped ? "It worked. That should not happen." : good ? `Stopped. ${r.why} ` : `No answer: ${r.why}`,
-          ...(r.hash ? [make("a", { href: `${data.explorer}/tx/${r.hash}`, target: "_blank", rel: "noopener", textContent: "See it fail" })] : []));
+        rows[i].badge.className = `badge ${good ? "good" : "bad"}`;
+        rows[i].badge.textContent = good ? "Blocked" : r.stopped ? "No answer" : "It worked";
+        rows[i].what.replaceChildren(r.stopped ? `${r.why} ` : "That should not happen. ",
+          ...(r.hash ? [make("a", { href: `${data.explorer}/tx/${r.hash}`, target: "_blank", rel: "noopener", textContent: "Transaction" })] : []));
       }
-      say("status", `${stopped} of ${list.length} stopped.`);
+      say("status", `${stopped} of ${list.length} attacks blocked.`);
       await L.sleep(60);
-      $("all").textContent = "Try them again";
+      $("all").textContent = "Run again";
       $("all").dataset.stopped = stopped;
     }, true);
   }
@@ -395,6 +407,14 @@
   }
 
   function lay(value, depth = 0) {
+    // A list of small records: the first field is the name of each.
+    const flat = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x !== "object");
+    if (Array.isArray(value) && value.every(flat)) {
+      return make("div", {}, ...value.map((v) => {
+        const [[, title], ...rest] = Object.entries(v);
+        return make("div", { className: "entry" }, make("strong", { textContent: title }), lay(Object.fromEntries(rest), depth + 1));
+      }));
+    }
     if (Array.isArray(value)) return make("div", {}, ...value.map((v) => make("div", { className: "entry" }, lay(v, depth + 1))));
     if (value && typeof value === "object") {
       return make("div", {}, ...Object.entries(value).map(([k, v]) => {
@@ -420,8 +440,8 @@
     const print = L.hex(await L.sha256(bytes));
     if (offer.extra.sha256) {
       const same = offer.extra.sha256 === print;
-      $("same").textContent = same ? "Checked: the same copy that the shop had for the buyers before you." : "Careful: this is not the copy that the shop announced before you paid.";
-      $("same").classList.toggle("bad", !same);
+      $("same").textContent = same ? "Same copy as every buyer" : "Not the copy that was announced";
+      $("same").className = `badge ${same ? "good" : "bad"}`;
     }
     $("pay").hidden = true;
     $("got").hidden = false;
@@ -451,18 +471,18 @@
     $("story").hidden = fixed;
     $("story").onclick = () => busy("more-status", story);
     $("cheat").href = cheatUrl;
+    $("contract").href = `${data.explorer}/contract/${offer.payTo}`;
     watch();
     return;
   }
 
-  $("shop").textContent = data.shop;
   $("cheat").href = cheatUrl;
   $("contract").href = `${data.explorer}/contract/${offer.payTo}`;
   if (terms.wait) $("promise").textContent = `If nothing comes within ${terms.wait >= 120 ? `${Math.round(terms.wait / 60)} minutes` : `${terms.wait} seconds`} of the first sale, everybody gets everything back.`;
   $("split").textContent = fixed ? "The payment goes through a contract on Stellar that has no owner."
     : `The seller gets ${money(terms.price)} from the first buyer${Number(terms.floor) ? ` and ${money(terms.floor)} from each later one` : " and nothing after that"}. A contract on Stellar with no owner splits the rest.`;
   $("test").hidden = !playMoney;
-  if (playMoney) $("wallet").className = "quiet";
+  if (playMoney) $("wallet").className = "full quiet";
   $("more").onclick = () => busy("more-status", () => robots(3));
 
   $("test").onclick = () => busy("status", async () => {

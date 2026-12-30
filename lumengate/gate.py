@@ -29,8 +29,7 @@ FILES = {
     "stellar-base.min.js": "text/javascript", "freighter-api.min.js": "text/javascript",
     "lumengate.js": "text/javascript", "page.js": "text/javascript", "qr.js": "text/javascript",
     "style.css": "text/css",
-    **{f"{size}-{part}.webp": "image/webp" for size in ("wide", "tall") for part in ("back", "front")},
-    **{f"{font}.woff2": "font/woff2" for font in ("rozha", "mukta-400", "mukta-600")},
+    "hills.svg": "image/svg+xml", "icon.svg": "image/svg+xml", "geist.woff2": "font/woff2",
 }
 # x402 version 2 names for the three headers.
 OFFER, PROOF, RECEIPT = "PAYMENT-REQUIRED", "PAYMENT-SIGNATURE", "PAYMENT-RESPONSE"
@@ -310,7 +309,7 @@ class Lumengate:
         # "<" is escaped so that no value can close the script tag.
         blob = json.dumps(data).replace("<", "\\u003c")
         return ((WEB / name).read_text("utf-8")
-                .replace("__WEB__", f"{root}/lumengate/web").replace("__DATA__", blob))
+                .replace("__WEB__", f"{root}/lumengate/web").replace("__ROOT__", root).replace("__DATA__", blob))
 
     async def _cheat(self, request: Request, resource: str) -> Response:
         """Attacks on one item, sent to the real contract."""
@@ -364,7 +363,7 @@ class Lumengate:
         if name not in FILES:
             return Response(status_code=404)
         return FileResponse(WEB / name, media_type=FILES[name], headers={
-            "Cache-Control": "public, max-age=86400" if name.endswith(("webp", "woff2")) else "no-cache"})
+            "Cache-Control": "public, max-age=86400" if name.endswith(("svg", "woff2")) else "no-cache"})
 
     @staticmethod
     def _find(app: FastAPI, resource: str) -> tuple[str, dict] | None:

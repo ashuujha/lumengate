@@ -1,8 +1,7 @@
 {
-  "title": "Who charges for what on Stellar",
   "checked": "2026-12-30, from each project's public pages. Projects may have changed since.",
   "question": "When ten people want the same thing, what does the tenth one pay?",
-  "sells_api_calls": [
+  "one_buyer_at_a_time": [
     {
       "name": "x402 on Stellar (official packages)",
       "does": "One buyer signs one transfer for one request",
@@ -34,7 +33,7 @@
       "price_for_a_group": "none described"
     }
   ],
-  "lowers_the_price_for_a_group": [
+  "a_lower_price_for_a_group": [
     {
       "name": "Nestra",
       "sells": "Physical boards, cut and shared",
@@ -54,5 +53,5 @@
       "ends": "yes, nothing opens until enough people have paid"
     }
   ],
-  "gap": "We found none where a web resource opens at once for the first buyer and every later buyer lowers the price for everyone who already paid, with no closing date."
+  "the_gap": "We found none where a web resource opens at once for the first buyer and every later buyer lowers the price for everyone who already paid, with no closing date."
 }

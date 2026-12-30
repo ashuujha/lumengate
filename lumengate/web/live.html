@@ -2,28 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumengate live</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+<title>Lumengate live</title>
+<link rel="icon" href="__WEB__/icon.svg"><link rel="stylesheet" href="__WEB__/style.css">
 </head>
 <body>
-<picture class="world" style="position:fixed"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
-<main class="live" data-page="live">
-  <aside>
-    <h1 id="title"></h1>
-    <a class="qr" id="qr" style="display:block" aria-label="Open the page that this code points to"></a>
-    <p class="say">Scan it and buy it. No wallet, no app.</p>
-    <p class="soft" style="margin-top:10px"><a id="cheat">Try to cheat it</a></p>
-    <p class="soft" id="url" style="overflow-wrap:anywhere;margin-top:6px;font-size:.92rem"></p>
-  </aside>
-  <div>
-    <p class="soft" id="chart-title"></p>
-    <p class="big" id="number"></p>
-    <p class="say" id="say"></p>
-    <div class="scene"><div id="chart"></div></div>
-    <div class="pair" id="robots" hidden><button id="one">Send in a test buyer</button><button id="more" class="quiet">Send in 5</button><button id="story" class="quiet">Play the story</button></div>
-    <p class="status" id="more-status" role="status"></p>
-    <ul class="feed" id="feed"></ul>
+<header class="bar"><div class="wrap"><a class="brand" href="__ROOT__/lumengate"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#0c1512"/><path d="M7 19v-8M13 19v-8M19 19v-8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Lumengate</a><a id="cheat">Security test</a></div></header>
+<main data-page="live" class="wrap page">
+  <div class="title"><div><h1 id="title"></h1><p class="say" id="say"></p></div>
+    <div class="row" id="robots" hidden><button id="story">Play the demo</button><button id="one" class="quiet">Add a buyer</button><button id="more" class="quiet">Add 5</button></div></div>
+  <dl class="stats"><div><dt>Buyers</dt><dd id="s-n"></dd></div><div><dt>Each has paid</dt><dd id="number"></dd></div><div><dt>Next price</dt><dd id="s-next"></dd></div><div><dt>Seller earned</dt><dd id="s-sum"></dd></div></dl>
+  <div class="split">
+    <div>
+      <section class="card"><div class="head"><h2>What each buyer has paid</h2><span class="small soft" id="more-status" role="status"></span></div><div id="chart"></div><div class="legend"><span><i></i>What it has cost them</span><span><i class="b"></i>Paid at first, then came back</span></div></section>
+      <section class="card"><h2 style="margin-bottom:16px">Purchases</h2><table class="feed"><thead><tr><th>Buyer</th><th class="n">Paid</th><th class="n">To the seller</th><th class="n">To earlier buyers</th><th class="hide"></th></tr></thead><tbody id="feed"></tbody></table><p class="soft small" id="empty">Nobody has bought this yet.</p></section>
+    </div>
+    <aside class="side"><section class="card" style="text-align:center"><a class="qr" id="qr" aria-label="Open the page that this code points to"></a><h2>Scan to buy</h2><p class="small">Works on any phone with free test money. No wallet, no app.</p><p class="url" id="url" style="margin-top:10px"></p></section></aside>
   </div>
 </main>
+<footer><div class="wrap"><span>Stellar test network. Play money only. This code has not been audited.</span><a id="contract" target="_blank" rel="noopener">Contract on Stellar</a></div></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script src="__WEB__/stellar-base.min.js"></script>
 <script src="__WEB__/qr.js"></script>

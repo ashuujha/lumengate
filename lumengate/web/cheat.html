@@ -2,20 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Try to cheat · Lumengate</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+<title>Security test · Lumengate</title>
+<link rel="icon" href="__WEB__/icon.svg"><link rel="stylesheet" href="__WEB__/style.css">
 </head>
 <body>
-<header class="banner">
-  <picture class="world"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
-  <div class="top"><a id="back">Back</a><a id="contract" target="_blank" rel="noopener">See the contract</a></div>
-  <h1 style="font-size:2.7rem">Try to steal the money</h1>
-  <p class="say">Eight attacks on the real contract. Each comes from a new account with test money. You see what stopped it.</p>
-</header>
-<main data-page="cheat">
-  <button id="all">Try all eight</button>
-  <p class="status" id="status" role="status"></p>
-  <div id="attacks"></div>
+<header class="bar"><div class="wrap"><a class="brand" href="__ROOT__/lumengate"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#0c1512"/><path d="M7 19v-8M13 19v-8M19 19v-8" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Lumengate</a></div></header>
+<main data-page="cheat" class="wrap page">
+  <div class="title"><div><h1>Security test</h1><p style="max-width:62ch">Eight attacks on the real contract, each from a new test account. Run them and see what stops each one.</p></div><div class="row"><button id="all">Run all eight</button></div></div>
+  <p class="status" id="status" role="status" style="margin:0 0 16px"></p>
+  <section class="card"><table class="attacks"><thead><tr><th>Attack</th><th>What happened</th><th>Result</th></tr></thead><tbody id="attacks"></tbody></table></section>
+  <p style="margin-top:20px"><a id="back">Back to the item</a></p>
 </main>
+<footer><div class="wrap"><span>Stellar test network. Play money only. This code has not been audited.</span><a id="contract" target="_blank" rel="noopener">Contract on Stellar</a></div></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script src="__WEB__/stellar-base.min.js"></script>
 <script src="__WEB__/lumengate.js"></script>

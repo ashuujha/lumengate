@@ -7,10 +7,10 @@ back to the people before them, in the same transaction. After ten buyers, all t
 
 **[Open the live demo](https://lumengate.vercel.app)** · no wallet, free test money
 
-Contract on Stellar testnet: [`CC3YYEZ3RWYB2RKFJEHFOD526FI52VR2GHH2XB6HUPXWRGVMWL3HTK6U`](https://stellar.expert/explorer/testnet/contract/CC3YYEZ3RWYB2RKFJEHFOD526FI52VR2GHH2XB6HUPXWRGVMWL3HTK6U) ·
+Contract on Stellar testnet: [`CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7`](https://stellar.expert/explorer/testnet/contract/CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7) ·
 [What happened on testnet, with every transaction](docs/TESTNET.md)
 
-![Each buyer is a lantern. When a new one arrives, light flies back to the others and all of them sink to the same price](docs/big-screen.png)
+![The live view: what each buyer paid, how much of it came back, and a code to scan](docs/live.png)
 
 ```python
 from fastapi import FastAPI
@@ -47,10 +47,10 @@ Everything below is a real transaction on testnet.
 
 | Open | You see |
 |---|---|
-| [A fresh report](https://lumengate.vercel.app/new), then **Play the story** | Seven people buy it, two of them at the same moment. The first one falls from 10 to 2.29 |
+| [A fresh report](https://lumengate.vercel.app/new), then **Play the demo** | Seven people buy it, two of them at the same moment. The first one falls from 10 to 2.29 |
 | Scan the code there with your phone and buy it | Then let somebody else buy, and your phone tells you what came back |
 | [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
-| [Try to cheat](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Eight attacks on the contract, and what stopped each one |
+| [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Eight attacks on the contract, and what stopped each one |
 
 ## Try it on your computer
 
