@@ -35,6 +35,8 @@ async def report():
 
 After *n* buyers each has paid `floor + (price - floor) / n`.
 
+[Watch the demo](docs/demo.mp4) (2:31). Every payment in it is a real one on testnet.
+
 ## Why
 
 A good report can cost thousands, and [people who cannot justify that alone go looking for a way
