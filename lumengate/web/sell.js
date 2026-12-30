@@ -7,12 +7,27 @@
   const number = (id) => Number($(id).value.replace(",", "."));
   const short = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+  let withGoal = true;
   function sum() {
-    const p = number("price"), f = number("floor");
-    $("sum").textContent = p > 0 && f >= 0 && f <= p
-      ? `With 10 buyers you earn ${short(p + 9 * f)} and each of them has paid ${short(f + (p - f) / 10)}.` : "";
+    const p = number("price"), f = number("floor"), t = number("total"), g = number("goal");
+    if (withGoal) {
+      $("sum").textContent = !(t > 0) ? "" : !(Number.isInteger(g) && g >= 2 && g <= 20) ? "A goal is 2 to 20 buyers."
+        : `Nobody pays until ${g} people are in. Then each pays ${short(t / g)} and you get ${short(t)}. Every buyer after that lowers the price for all of them.`;
+    } else {
+      $("sum").textContent = p > 0 && f >= 0 && f <= p
+        ? `With 10 buyers you earn ${short(p + 9 * f)} and each of them has paid ${short(f + (p - f) / 10)}.` : "";
+    }
   }
-  $("price").oninput = $("floor").oninput = sum;
+  function mode(goal) {
+    withGoal = goal;
+    $("f-goal").hidden = !goal; $("f-fall").hidden = goal;
+    $("m-goal").classList.toggle("on", goal); $("m-fall").classList.toggle("on", !goal);
+    $("m-goal").setAttribute("aria-pressed", goal); $("m-fall").setAttribute("aria-pressed", !goal);
+    sum();
+  }
+  $("m-goal").onclick = () => mode(true);
+  $("m-fall").onclick = () => mode(false);
+  for (const id of ["price", "floor", "total", "goal"]) $(id).oninput = sum;
   sum();
 
   async function busy(work) {
@@ -40,7 +55,8 @@
     e.preventDefault();
     busy(async () => {
       say("Making the link…");
-      const form = Object.fromEntries(["title", "text", "price", "floor", "pay_to"].map((k) => [k, $(k).value]));
+      const form = Object.fromEntries(["title", "text", "price", "floor", "pay_to", "preview"].map((k) => [k, $(k).value]));
+      if (withGoal) Object.assign(form, { price: $("total").value, floor: "0", goal: $("goal").value.trim() });
       form.price = form.price.replace(",", "."); form.floor = form.floor.replace(",", ".");
       const r = await fetch(`${data.root}/lumengate/sell`, { method: "POST", body: JSON.stringify(form) });
       const made = await r.json().catch(() => ({ error: "The shop had a problem. Try again." }));

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from stellar_sdk import Keypair
 
 from lumengate import Lumengate
@@ -66,6 +66,18 @@ async def report(room: str = ""):
 @gate.share("0.5", floor="0.5", title="A checksum, at a fixed price")
 def checksum(text: str = "hello"):
     return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+NOTES = (Path(__file__).parent / "notes.txt").read_text()
+
+
+@app.get("/notes/computer-networks")
+@gate.share("30", title="Exam notes: computer networks in one page", goal=10,
+            preview="The five layers. TCP against UDP. Subnets with a worked example. What happens when you open a web page. "
+                    "The numbers that exams ask for.")
+async def notes():
+    """Sold with a goal: 30 in total, from ten classmates. Nobody pays before ten are in."""
+    return Response(NOTES, media_type="text/plain; charset=utf-8")
 
 
 @app.get("/xlm-price")

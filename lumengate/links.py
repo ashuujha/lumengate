@@ -16,9 +16,10 @@ from nacl.secret import SecretBox
 from stellar_sdk import StrKey
 
 from .errors import LumengateError
+from .chain import GROUP
 from .money import from_stroops, to_stroops
 
-LONGEST_TEXT, LONGEST_TITLE = 4_000, 80
+LONGEST_TEXT, LONGEST_TITLE, LONGEST_SAMPLE = 4_000, 80, 300
 LONGEST_LINK = 3_000  # so that the link fits in every browser, proxy and header
 
 
@@ -33,17 +34,22 @@ class Item:
     price: int
     floor: int
     pay_to: str
+    preview: str = ""  # a free sample, which everybody sees
+    goal: int = 0      # how many buyers the seller hopes for. The page then offers a group first
 
 
 class Links:
     def __init__(self, secret: str) -> None:
         self._box = SecretBox(hashlib.sha256(b"lumengate links " + secret.encode()).digest())
 
-    def make(self, title: object, text: object, price: object, floor: object, pay_to: object) -> str:
+    def make(self, title: object, text: object, price: object, floor: object, pay_to: object,
+             preview: object = "", goal: object = 0) -> str:
         """Checks everything that a stranger typed, and returns the end of the link."""
-        if not all(isinstance(v, str) for v in (title, text, price, floor, pay_to)):
+        if not all(isinstance(v, str) for v in (title, text, price, floor, pay_to, preview)):
             raise BadLink("Fill in every field.")
-        title, text, pay_to = " ".join(title.split()), text.strip(), pay_to.strip()
+        title, text, pay_to, preview = " ".join(title.split()), text.strip(), pay_to.strip(), preview.strip()
+        if len(preview) > LONGEST_SAMPLE:
+            raise BadLink(f"The free sample can have {LONGEST_SAMPLE} characters.")
         if not title or len(title) > LONGEST_TITLE or not title.isprintable():
             raise BadLink(f"The title needs 1 to {LONGEST_TITLE} characters.")
         if not text or len(text) > LONGEST_TEXT:
@@ -54,9 +60,10 @@ class Links:
             raise BadLink("Write the prices as numbers, such as 10 or 0.5.") from exc
         if low > top:
             raise BadLink("The lowest price cannot be higher than the first price.")
+        goal = check_goal(goal, top, low)
         if not StrKey.is_valid_ed25519_public_key(pay_to):
             raise BadLink("That is not a Stellar address. It starts with G and has 56 characters.")
-        body = json.dumps([title, text, top, low, pay_to], ensure_ascii=False, separators=(",", ":")).encode()
+        body = json.dumps([title, text, top, low, pay_to, preview, goal], ensure_ascii=False, separators=(",", ":")).encode()
         sealed = base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
         if len(sealed) > LONGEST_LINK:
             raise BadLink("That makes the link too long. Shorten the text, or sell a private link to it.")
@@ -68,11 +75,25 @@ class Links:
             raw = base64.urlsafe_b64decode(sealed + "=" * (-len(sealed) % 4))
             if base64.urlsafe_b64encode(raw).decode().rstrip("=") != sealed:
                 return None  # a second spelling of the same link would be a second item
-            title, text, price, floor, pay_to = json.loads(zlib.decompress(self._box.decrypt(raw)))
+            # Links from before samples and goals have five parts.
+            title, text, price, floor, pay_to, *more = json.loads(zlib.decompress(self._box.decrypt(raw)))
+            preview, goal = more or ("", 0)
         except (ValueError, CryptoError, zlib.error):
             return None
-        return Item(title, text, price, floor, pay_to)
+        return Item(title, text, price, floor, pay_to, preview, goal)
 
     @staticmethod
     def info(item: Item, wait: int) -> dict:
-        return {"price": from_stroops(item.price), "floor": from_stroops(item.floor), "asset": "XLM", "wait": wait, "title": item.title}
+        return {"price": from_stroops(item.price), "floor": from_stroops(item.floor), "asset": "XLM", "wait": wait, "title": item.title,
+                "preview": item.preview, "goal": item.goal}
+
+
+def check_goal(goal: object, price: int, floor: int) -> int:
+    """A goal is a number of buyers that one group can hold. 0 means none."""
+    if isinstance(goal, str) and goal.strip().isascii() and goal.strip().isdigit() and len(goal.strip()) < 4:
+        goal = int(goal)
+    if type(goal) is not int or not (goal == 0 or 2 <= goal <= GROUP):
+        raise BadLink(f"A goal is 2 to {GROUP} buyers.")
+    if goal and price == floor:
+        raise BadLink("With a goal, the price has to fall as buyers come.")
+    return goal

@@ -219,3 +219,31 @@ def test_an_assistant_waits_for_a_group_without_hanging(shop):
         assert (await use("money_back")) == {"came_back": "3"}
         assert (await use("spent")) == {"paid": "0", "cost_by_now": "0", "budget": "50", "locked_for_groups": "0"}
     go(story())
+
+
+def test_a_seller_with_a_goal_and_a_free_sample(shop):
+    """30 in total from ten classmates. The page offers the group first, and says what is inside."""
+    async def story():
+        author = shop.person()
+        before = await shop.balance(author.public_key)
+        form = {"title": "Notes", "text": "The whole text", "price": "30", "floor": "0", "pay_to": author.public_key,
+                "preview": "Five chapters", "goal": "10"}
+
+        async def make(**change):
+            return await shop.http.post("http://shop/lumengate/sell", json={**form, **change})
+        made = (await make()).json()
+        offer = (await shop.http.get(made["url"])).json()["accepts"][0]["extra"]
+        assert (offer["goal"], offer["preview"]) == (10, "Five chapters")
+        page = await shop.http.get(made["url"], headers={"Accept": "text/html"})
+        assert "Five chapters" in page.text and "The whole text" not in page.text
+        ten = [shop.buyer() for _ in range(10)]
+        got = await asyncio.gather(*(b.join(made["url"], "3", patience=60, every=0.3) for b in ten))
+        assert {g.text for g in got} == {"The whole text"}
+        assert await shop.balance(author.public_key) == before + 30 * STROOPS
+        assert {await b.really_spent() for b in ten} == {3 * STROOPS}
+        for change in ({"goal": "1"}, {"goal": "21"}, {"goal": "x"}, {"goal": -3}, {"goal": 2.5}, {"goal": "10", "floor": "30"},
+                       {"goal": None}, {"preview": "x" * 301}, {"preview": 7}, {"goal": "\u0663"}):
+            assert (await make(**change)).status_code == 400, change
+        old = (await make(goal=0, preview="")).json()  # and a link without either still works
+        assert (await shop.http.get(old["url"])).json()["accepts"][0]["extra"]["goal"] == 0
+    go(story())

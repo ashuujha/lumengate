@@ -1,0 +1,46 @@
+COMPUTER NETWORKS IN ONE PAGE
+
+1. THE FIVE LAYERS, FROM THE TOP
+Application: what programs say to each other. HTTP, DNS, SMTP.
+Transport: which program, and how reliably. TCP, UDP (ports).
+Network: which machine, across networks. IP (addresses, routers).
+Link: the next machine on the same wire. Ethernet, Wi-Fi (MAC addresses, switches).
+Physical: bits as voltage, light or radio.
+
+Each layer wraps the one above: data, then segment, packet, frame, bits.
+
+2. TCP AGAINST UDP
+TCP: connection first (SYN, SYN-ACK, ACK), numbered bytes, acknowledgements, resends what was lost, slows down when the network is full. Web, mail, files.
+UDP: no connection, no promises, no waiting. Calls, games, DNS questions.
+Closing TCP takes four steps: FIN, ACK, FIN, ACK.
+
+3. TCP KEEPS TWO WINDOWS
+Receive window: what the receiver can take (flow control).
+Congestion window: what the network can take (congestion control).
+The sender uses the smaller one.
+Slow start doubles the congestion window every round trip up to the threshold, then it grows by one segment per round trip. Three duplicate ACKs: halve it (fast recovery). A timeout: back to one segment.
+
+4. IP ADDRESSES AND SUBNETS
+IPv4 has 32 bits. /24 means that the first 24 bits name the network:
+256 addresses, 254 hosts (the first is the network, the last is broadcast).
+Hosts in a /n: 2^(32-n) - 2.
+Example: 192.168.10.77/26. Block size 64, so the network is 192.168.10.64, broadcast .127, hosts .65 to .126.
+Private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16. NAT hides them behind one public address.
+
+5. HOW A PACKET FINDS ITS WAY
+Same network? ARP asks "who has this IP?" and gets a MAC address.
+Other network? Send it to the default gateway. Each router looks up the longest matching prefix and passes it on. TTL falls by one per router, and at 0 the packet dies.
+Routing inside one organisation: OSPF (link state, Dijkstra) or RIP (distance vector, at most 15 hops).
+Between organisations: BGP (path vector).
+
+6. WHAT HAPPENS WHEN YOU OPEN A WEB PAGE
+DHCP gave you an address, a gateway and a DNS server.
+DNS turns the name into an address (UDP port 53; cached at every step).
+TCP handshake to port 443, then the TLS handshake (certificate, shared key).
+HTTP request, response with a status: 200 fine, 301 moved, 404 not there, 500 server broke.
+
+7. NUMBERS THAT EXAMS ASK FOR
+Ports: FTP 21, SSH 22, SMTP 25, DNS 53, HTTP 80, HTTPS 443.
+Ethernet frame payload: 46 to 1500 bytes. MAC address: 48 bits. IPv6 address: 128 bits.
+Efficiency of pure ALOHA 18.4%, slotted ALOHA 36.8%.
+Stop-and-wait utilisation: 1 / (1 + 2a), where a = propagation time / transmission time. 

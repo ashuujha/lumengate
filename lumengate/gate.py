@@ -25,13 +25,13 @@ from stellar_sdk import Keypair, StrKey
 from . import proof
 from .chain import NETWORKS, Chain, Terms, deployed
 from .errors import BadProof, ChainDown, LumengateError, NotDelivered, NotPaid, Refused
-from .links import BadLink, Item, Links
+from .links import LONGEST_SAMPLE, BadLink, Item, Links, check_goal
 from .money import XLM, Asset, from_stroops, to_stroops
 from .shelf import Shelf
 
 WEB = Path(__file__).parent / "web"
 FILES = {
-    "stellar-base.min.js": "text/javascript", "freighter-api.min.js": "text/javascript",
+    "stellar-base.min.js": "text/javascript", "varial-sdk.min.js": "text/javascript",
     "lumengate.js": "text/javascript", "page.js": "text/javascript", "qr.js": "text/javascript", "sell.js": "text/javascript",
     "style.css": "text/css",
     "gate-wide.webp": "image/webp", "gate-tall.webp": "image/webp", "icon.svg": "image/svg+xml", "geist.woff2": "font/woff2",
@@ -137,12 +137,18 @@ class Lumengate:
         return app
 
     def share(self, price: str, *, floor: str = "0", title: str | None = None,
-              deliver_within: int | None = None, every: int | None = None) -> Callable:
+              deliver_within: int | None = None, every: int | None = None,
+              goal: int = 0, preview: str = "") -> Callable:
         """Sell a GET route. Everyone who buys the same URL ends up paying the same.
 
         price  what the first buyer pays, and what the seller gets for it.
         floor  what the seller gets from every later sale. After n buyers each has paid
                floor + (price - floor) / n. With floor = price it is an ordinary fixed price.
+
+        goal     how many buyers you hope for, 2 to 20. With price="300" and goal=10 the page
+                 says "30 each, once 10 are in" and offers a group first. Nobody pays before
+                 the group is complete, and you get the whole price when it is.
+        preview  a free sample that everybody sees before buying.
 
         every  for answers that get old: a new edition every so many seconds. Each edition
                is an item of its own with its own buyers, and stays open to them.
@@ -153,6 +159,12 @@ class Lumengate:
         """
         if every is not None and every < 60:
             raise ValueError("an edition has to last at least 60 seconds")
+        if len(preview) > LONGEST_SAMPLE:
+            raise ValueError(f"a preview has at most {LONGEST_SAMPLE} characters")
+        try:
+            check_goal(goal, to_stroops(price), to_stroops(floor, zero_ok=True))
+        except BadLink as exc:
+            raise ValueError(str(exc)) from exc
         wait = self.deliver_within if deliver_within is None else deliver_within
         if wait and not self.keeper:
             raise ValueError("deliver_within needs a keeper: see Lumengate(keeper=...)")
@@ -188,6 +200,7 @@ class Lumengate:
             paid.__signature__ = signature.replace(parameters=[*head, *([] if own else [extra]), *tail])  # type: ignore[attr-defined]
             paid.__lumengate__ = {  # type: ignore[attr-defined]
                 "price": from_stroops(top), "floor": from_stroops(low), "asset": self.asset.code, "wait": wait, "every": every,
+                "goal": goal, "preview": preview,
                 "title": title or (inspect.getdoc(func) or func.__name__.replace("_", " ")).split("\n")[0],
             }
             return paid
@@ -356,10 +369,12 @@ class Lumengate:
     async def _offer(self, request: Request, resource: str, terms: Terms) -> dict:
         quote = await self._quote(terms)
         kept = await run_in_threadpool(self.shelf.get, resource)
+        found = self._find(request.app, resource)
+        info = found[1] if found else {}
         return {
             "x402Version": 2,
             "error": "Payment required",
-            "resource": {"url": self._origin(request) + resource, "description": self._title(request.app, resource),
+            "resource": {"url": self._origin(request) + resource, "description": info.get("title") or self.name,
                          "mimeType": (kept[0] if kept else None) or "application/json"},
             "accepts": [{
                 "scheme": "equal-share",
@@ -372,6 +387,7 @@ class Lumengate:
                     "terms": terms.as_json(), "resource": resource, "site": self.name,
                     "assetCode": self.asset.code, "decimals": 7,
                     "buyers": quote["buyers"], "each": str(quote["each"]),
+                    "goal": info.get("goal") or 0, "preview": info.get("preview") or "",
                     # The fingerprint of the answer. From the ledger when it was delivered there.
                     "sha256": quote["print"].hex() if quote["print"] else
                     hashlib.sha256(kept[1]).hexdigest() if kept else None,
@@ -446,6 +462,7 @@ class Lumengate:
         try:
             form = json.loads(body)
             fields = [form.get(k) for k in ("title", "text", "price", "floor", "pay_to")]
+            fields += [form.get("preview", ""), form.get("goal", 0)]
         except (ValueError, AttributeError) as exc:
             raise BadLink("Fill in every field.") from exc
         sealed = self.links.make(*fields)

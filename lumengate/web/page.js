@@ -68,6 +68,7 @@
   const playMoney = Boolean(data.friendbot) && !data.issuer; // free test money is XLM
   const each = (n) => Number(terms.floor) + Math.ceil((Number(terms.price) - Number(terms.floor)) / n);
   const fixed = terms.price === terms.floor;
+  const goal = fixed ? 0 : Number(offer.extra.goal) || 0;
   const GROUP = 20; // how many can wait for one item at a time, as in the contract
   // How many have to buy before nobody pays more than this.
   const needed = (most) => Math.max(1, Math.ceil((Number(terms.price) - Number(terms.floor)) / (most - Number(terms.floor))));
@@ -94,7 +95,7 @@
     const first = !$("chart").firstChild;
     const fresh = first ? [] : list.filter((b) => !old.has(b.buyer));
     const now = each(Math.max(total, 1));
-    $("chart").className = list.length > 14 ? "crowd" : "";
+    $("chart").className = list.length > 14 ? "crowd" : list.length > 7 ? "many" : "";
     let columns = $("chart").querySelector(".columns");
     if (!columns) $("chart").append(columns = make("div", { className: "columns" }), make("div", { className: "names" }));
     const names = columns.nextSibling;
@@ -158,7 +159,10 @@
   const mine = (list) => list.find((b) => b.buyer === me);
 
   let rolling = 0;
-  function big(n) {
+  // One look at the ledger can change its mind about the number. Only the last word is shown.
+  let wanted = null;
+  const big = (n) => { if (wanted === null) queueMicrotask(() => { paintBig(wanted); wanted = null; }); wanted = n; };
+  function paintBig(n) {
     const node = $("number"), from = Number(node.dataset.n ?? n), id = ++rolling, began = performance.now();
     node.dataset.n = n;
     const put = (v) => node.replaceChildren(money(v), make("small", { textContent: assetCode }));
@@ -223,7 +227,8 @@
     else if (!seat) myPledge = null;
     $("wait").hidden = !pledge;
     $("group").hidden = fixed || Boolean(seat);
-    if (!pledge) { limit(); return; }
+    if (!pledge) { limit(); tellGoal(total, seat); return; }
+    $("pay").classList.remove("goal");
     const most = Number(pledge.most), all = needed(most), here = total + group.filter((p) => Number(p.most) >= most).length;
     $("start").hidden = !ready(group, total);
     $("pay").hidden = true;
@@ -233,6 +238,28 @@
       " When the group is complete, everybody gets it at once. Until then the contract holds your money and you can leave.");
     $("more").hidden = !playMoney;
     $("more").textContent = "Send in 2 test people who join";
+  }
+
+  // The seller hopes for a number of buyers. Until they are there, a group is the main way in.
+  function tellGoal(total, seat) {
+    const open = Boolean(goal) && !seat && total + 1 < goal && $("late").hidden;
+    $("pay").classList.toggle("goal", open);
+    $("test").classList.toggle("quiet", open);
+    $("wallet").classList.toggle("quiet", open);
+    $("join").classList.toggle("quiet", !open);
+    $("test").textContent = open ? `Or buy it alone for ${money(each(total + 1))} ${assetCode}, with test money` : "Buy with free test money";
+    $("wallet").textContent = open ? "Or buy it alone with Varial" : "Buy with Varial";
+    $("join").textContent = !open ? "Join a group" : playMoney ? "Join with free test money" : "Join with Varial";
+    $("group-title").textContent = open ? "Join the group" : "Too much for one?";
+    $("group-say").textContent = open ? "Your money is locked, not spent. If the group does not fill, you take it back."
+      : "Buy it together. Lock the most you would pay. If not enough people join, you take it back.";
+    if (!open) return;
+    const share = each(goal), here = total + group.filter((p) => Number(p.most) >= share).length;
+    $("number-label").textContent = `Each pays, once ${goal} people are in`;
+    big(share);
+    $("say").replaceChildren(make("b", { textContent: `${here} of ${goal} ${here === 1 ? "is" : "are"} in.` }),
+      " Then everybody gets it at the same moment, and every buyer after that makes it cheaper still.");
+    if (!$("most").value) { $("most").value = String(share / 1e7); limit(); }
   }
 
   function limit() {
@@ -527,6 +554,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
   // ---- Start.
   $("title").textContent = data.offer.resource.description || site;
   document.title = `${$("title").textContent} · Lumengate`;
+  if ($("sample") && offer.extra.preview) { $("sample-text").textContent = offer.extra.preview; $("sample").hidden = false; }
   $("more").hidden = true;
 
   if (page === "live") {
@@ -575,7 +603,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     if (!limit()) return;
     const most = Math.round(Number($("most").value.replace(",", ".")) * 1e7);
     busy("status", async () => {
-      const w = playMoney ? await testPerson() : await freighter();
+      const w = playMoney ? await testPerson() : await varial();
       say("status", "Locking your money in the contract…");
       await chain.join(terms, w.who, most, w.sign);
       card = await L.proof(data.host, w.who, w.signMessage);
@@ -585,12 +613,12 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     });
   };
   $("start").onclick = () => busy("wait-status", async () => {
-    const w = await freighter();
+    const w = await varial();
     await chain.start(terms, w.who, w.sign);
     await refresh();
   });
   $("leave").onclick = () => busy("wait-status", async () => {
-    const pair = testWallet(), w = pair?.publicKey() === me ? { sign: L.signWith(pair) } : await freighter();
+    const pair = testWallet(), w = pair?.publicKey() === me ? { sign: L.signWith(pair) } : await varial();
     say("wait-status", "Taking your money back…");
     await chain.leave(terms, me, w.sign);
     toast("Your money is back");
@@ -612,30 +640,30 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     await purchase(w.who, w.sign, w.signMessage);
   });
 
-  async function freighter() {
+  async function varial() {
     const f = window.freighterApi;
-    say("status", "Looking for Freighter…");
-    if (!(await f.isConnected()).isConnected) throw new Error("Freighter is not installed in this browser.");
-    say("status", "Say yes to this site in Freighter…");
+    say("status", "Looking for Varial…");
+    if (!(await f.isConnected()).isConnected) throw new Error("Varial, the wallet that was called Freighter, is not installed in this browser. It is at varialwallet.com.");
+    say("status", "Say yes to this site in Varial…");
     const access = await f.requestAccess();
-    if (access.error) throw new Error("Freighter did not share an account.");
-    if ((await f.getNetworkDetails()).networkPassphrase !== data.passphrase) throw new Error("Freighter is on another network. Switch it and try again.");
+    if (access.error) throw new Error("Varial did not share an account.");
+    if ((await f.getNetworkDetails()).networkPassphrase !== data.passphrase) throw new Error("Varial is on another network. Switch it to the test network and try again.");
     const options = { networkPassphrase: data.passphrase, address: access.address };
     return {
       who: access.address,
       async sign(tx) {
         const r = await f.signTransaction(tx.toXDR(), options);
-        if (r.error) throw new Error("The payment was not approved in Freighter. Nothing was paid.");
+        if (r.error) throw new Error("The payment was not approved in Varial. Nothing was paid.");
         return r.signedTxXdr;
       },
       async signMessage(text) {
         const r = await f.signMessage(text, options);
-        if (r.error || !r.signedMessage) throw new Error("Freighter did not sign the message. You own it: press the button again to open it.");
+        if (r.error || !r.signedMessage) throw new Error("Varial did not sign the message. You own it: press the button again to open it.");
         return typeof r.signedMessage === "string" ? r.signedMessage : btoa(String.fromCharCode(...r.signedMessage));
       },
     };
   }
-  $("wallet").onclick = () => busy("status", async () => { const w = await freighter(); await purchase(w.who, w.sign, w.signMessage); });
+  $("wallet").onclick = () => busy("status", async () => { const w = await varial(); await purchase(w.who, w.sign, w.signMessage); });
 
   $("invite").onclick = async () => {
     const url = location.origin + data.root + resource;
@@ -650,7 +678,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     say("late-status", "Asking the contract for the money…");
     const secret = recall(TEST_KEY);
     const pair = secret ? S.Keypair.fromSecret(secret) : playMoney && !me ? await chain.testPerson() : null;
-    const w = pair ? { who: pair.publicKey(), sign: L.signWith(pair) } : await freighter();
+    const w = pair ? { who: pair.publicKey(), sign: L.signWith(pair) } : await varial();
     const had = Boolean(mySeat);
     for (let i = 0; i < 12 && Number((await chain.quote(terms)).buyers) > 0; i++) await chain.refund(terms, w.who, w.sign);
     if (had) { refunded = true; mySeat = null; toast("Everything came back to you"); }
@@ -660,7 +688,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
   $("claim").onclick = () => busy("status", async () => {
     const secret = recall(TEST_KEY);
     const pair = secret && S.Keypair.fromSecret(secret);
-    const w = pair && pair.publicKey() === me ? { who: me, sign: L.signWith(pair) } : await freighter();
+    const w = pair && pair.publicKey() === me ? { who: me, sign: L.signWith(pair) } : await varial();
     await chain.claim(terms, me, w.who, w.sign);
     await refresh();
   });

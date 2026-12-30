@@ -12,8 +12,12 @@
   <form class="card form" id="form">
     <label>Title, which everybody sees<input id="title" maxlength="80" required placeholder="Notes for the networks exam"></label>
     <label>What the buyer gets<textarea id="text" rows="7" maxlength="4000" required placeholder="Paste the text, or a private link to your file"></textarea></label>
-    <div class="two"><label>The first buyer pays<input id="price" inputmode="decimal" required value="10"></label>
-    <label>You get from each later one<input id="floor" inputmode="decimal" required value="1"></label></div>
+    <label>A free sample, which everybody sees (if you like)<textarea id="preview" rows="3" maxlength="300" placeholder="The first lines, or a list of what is inside"></textarea></label>
+    <div><div class="tabs"><button type="button" class="quiet on" id="m-goal" aria-pressed="true">I have a goal</button><button type="button" class="quiet" id="m-fall" aria-pressed="false">A price that falls</button></div></div>
+    <div class="two" id="f-goal"><label>You want in total<input id="total" inputmode="decimal" value="30"></label>
+    <label>From how many buyers<input id="goal" inputmode="numeric" value="10"></label></div>
+    <div class="two" id="f-fall" hidden><label>The first buyer pays<input id="price" inputmode="decimal" value="10"></label>
+    <label>You get from each later one<input id="floor" inputmode="decimal" value="1"></label></div>
     <p class="small soft" id="sum"></p>
     <label>Your Stellar address<input id="pay_to" required placeholder="G…" autocomplete="off" spellcheck="false"></label>
     <button type="button" class="quiet" id="mine">Use a test account in this browser</button>

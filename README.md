@@ -7,8 +7,16 @@ back to the people before them, in the same transaction. After ten buyers, all t
 
 **[Open the live demo](https://lumengate.vercel.app)** · no wallet, free test money
 
+**Who it is for.** People who sell something that a whole group wants: a student with good exam notes and a class of sixty, a
+researcher with a report, a developer with a costly API answer. And the group that wants it: they share one price instead of each
+paying all of it, or one paying and the rest copying. Nobody outside has used it yet. Everything here runs on test money.
+
 Contract on Stellar testnet: [`CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU`](https://stellar.expert/explorer/testnet/contract/CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU) ·
 [What happened on testnet, with every transaction](docs/TESTNET.md)
+
+Three of them: [the first buyer pays 10](https://stellar.expert/explorer/testnet/tx/e376f66aa657f59b194c539e9cb7bcd247280c3f42f634106fd4e4b34dbb8977) ·
+[the second pays 5.5, and 4.5 goes back to the first](https://stellar.expert/explorer/testnet/tx/c5e0a3c2c1df50d1de135cf1faca8ae1723c355c9c1bce9bcd65343bdad31e73) ·
+[a seller did not deliver, and one transaction refunded both buyers](https://stellar.expert/explorer/testnet/tx/91752590e0ce36f39277c5167768771025e613ebc30829b8ded47780d152a11c)
 
 ![The live view: what each buyer paid, how much of it came back, and a code to scan](docs/live.png)
 
@@ -62,15 +70,21 @@ Everything below is a real transaction on testnet.
 | Scan the code there with your phone and buy it | Then let somebody else buy, and your phone tells you what came back |
 | [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
 | [The same report as a group](https://lumengate.vercel.app/report/paid-apis-on-stellar?room=group), then type 3 and **Join a group** | It waits for five people. Send in test people, and all five get it for 2.80 at once |
+| [Exam notes with a goal](https://lumengate.vercel.app/notes/computer-networks), then **Join** and send in test people | The seller wants 30 from ten classmates. Nobody pays until ten are in. Then all get it for 3 |
 | [Sell something](https://lumengate.vercel.app/lumengate/sell) | Paste a text or a private link, get a payment link. No account, no code |
 | [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Ten attacks on the contract, and what stopped each one |
 
-## Try it on your computer
+## How to run
+
+Python 3.11 or later. No keys, no accounts and no environment variables are needed: the demo shop makes play accounts on testnet.
 
 ```bash
 pip install -e '.[dev]'
 uvicorn examples.shop:app
 ```
+
+[AGENTS.md](AGENTS.md) has the same for an AI assistant, with the layout of the code. To sell to accounts of your own, set
+`PAY_TO` (an address) and `KEEPER` (a secret key that can only confirm deliveries). Neither is in this repository.
 
 Open http://localhost:8000 and buy something **with free test money**: no wallet is needed. Then press **Send in 3 test buyers** and
 watch your own cost fall. **Live view** shows the same thing with a code for other people's phones.
@@ -104,6 +118,9 @@ are down. The keeper key can confirm a delivery and nothing else.
 
 **The contract is the database.** The server keeps no list of payments and no key. Lose its disk and every buyer still has what
 they bought.
+
+**A seller with a goal.** `@gate.share("300", goal=10)` says "30 each, once 10 are in", and the page offers the group first.
+The seller gets the 300 when the tenth joins, and nobody pays before that. `preview="..."` shows a free sample to everybody.
 
 **Answers that get old.** `@gate.share("1", every=3600)` sells a new edition every hour, each with its own buyers.
 
@@ -187,7 +204,8 @@ US patent 6131085 describes a form of the first. We found no other project that 
 - An agent's budget counts from when the program starts, not across restarts.
 - Ordinary x402 clients cannot pay the `equal-share` scheme. Use `lumengate.buyer` or the page.
 - Money that waits in the contract could be taken by an issuer who can claw back its own asset. XLM has no issuer.
-- Freighter is built in, but only the test wallet was tried in a real browser.
+- Varial, the wallet that was called Freighter, is built in with its new SDK. Only the test wallet was tried in a real browser.
+- No real users yet. The numbers in this README come from our own tests on testnet.
 - Testnet only. Nobody outside has checked this code.
 
 ## Run the tests
@@ -198,7 +216,7 @@ US patent 6131085 describes a form of the first. We found no other project that 
 cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 45 tests of the shop, the buyer and the contract together
+pytest                                                # 46 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 170 ways with `cargo mutants`. The tests caught 156 and 9 did not compile. Of the 5 that got
