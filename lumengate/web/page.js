@@ -398,7 +398,8 @@
 
   async function friends(n) {
     const most = myPledge.most;
-    for (let i = 1; i <= n && myPledge; i++) {
+    // Nobody else is sent in once the group is complete and only waits to be bought.
+    for (let i = 1; i <= n && myPledge && !ready(group, count); i++) {
       say("more-status", `Test person ${i} of ${n} is joining…`);
       const pair = await newPerson();
       await chain.join(terms, pair.publicKey(), most, L.signWith(pair));
