@@ -136,6 +136,9 @@ cargo build --manifest-path devnet/Cargo.toml
 pytest                                                # 17 tests of the shop, the buyer and the contract together
 ```
 
+We also broke the contract on purpose in 125 ways with `cargo mutants`. The tests caught 115 and 6 did not compile. Of the 4 that got
+through, 3 change nothing that matters (such as sending a payment of zero) and 1 changes how long entries stay awake.
+
 GitHub also [checks](.github/workflows/verify.yml) that the contract on testnet is built from this code.
 
 The local network does not measure computing cost. That gap let one bug through, which the run on testnet found.
