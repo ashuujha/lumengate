@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import secrets
+import tempfile
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -21,6 +22,7 @@ from fastapi.responses import RedirectResponse, Response
 from stellar_sdk import Keypair
 
 from lumengate import USDC_TESTNET, Lumengate
+from lumengate.files import Folder, VercelBlob
 
 
 def play_key(what: str) -> Keypair:
@@ -30,6 +32,8 @@ def play_key(what: str) -> Keypair:
     return Keypair.from_raw_ed25519_seed(hashlib.sha256(f"lumengate demo {what} {here}".encode()).digest())
 
 
+FILES = os.environ.get("FILES") or tempfile.mkdtemp(prefix="lumengate-")
+
 gate = Lumengate(
     pay_to=os.environ.get("PAY_TO") or play_key("seller").public_key,
     keeper=os.environ.get("KEEPER") or play_key("keeper").secret,
@@ -38,7 +42,8 @@ gate = Lumengate(
     origin=os.environ.get("ORIGIN") or
     ("https://" + os.environ["VERCEL_PROJECT_PRODUCTION_URL"] if os.environ.get("VERCEL_PROJECT_PRODUCTION_URL") else None),
     links=True,
-    welcome=("Try the live demo", "/new"),
+    files=VercelBlob(os.environ["BLOB_READ_WRITE_TOKEN"]) if os.environ.get("BLOB_READ_WRITE_TOKEN") else Folder(FILES),
+    welcome=("Buy notes with nine classmates", "/notes"),
     # Only for a local network. Without them it is Stellar testnet.
     contract=os.environ.get("CONTRACT"),
     rpc=os.environ.get("RPC_URL"),
@@ -67,6 +72,18 @@ app = FastAPI(title="Lumengate demo shop", lifespan=start)
 gate.init_app(app)
 
 
+NOTES = (Path(__file__).parent / "notes.txt").read_text()
+
+
+@app.get("/notes/computer-networks")
+@gate.share("30", title="Exam notes: computer networks in one page", goal=10,
+            preview="The five layers. TCP against UDP. Subnets with a worked example. What happens when you open a web page. "
+                    "The numbers that exams ask for.")
+async def notes(room: str = ""):
+    """Sold with a goal: 30 in total, from ten classmates. Nobody pays before ten are in."""
+    return Response(NOTES, media_type="text/plain; charset=utf-8")
+
+
 @app.get("/report/paid-apis-on-stellar")
 @gate.share("10", floor="1", title="Paid APIs on Stellar: who does what")
 async def report(room: str = ""):
@@ -86,18 +103,6 @@ async def report_in_dollars():
     """Priced in Circle's USDC on testnet. A test wallet buys its test dollars with test XLM first."""
     await accept_dollars()
     return json.loads((Path(__file__).parent / "report.json").read_text("utf-8"))
-
-
-NOTES = (Path(__file__).parent / "notes.txt").read_text()
-
-
-@app.get("/notes/computer-networks")
-@gate.share("30", title="Exam notes: computer networks in one page", goal=10,
-            preview="The five layers. TCP against UDP. Subnets with a worked example. What happens when you open a web page. "
-                    "The numbers that exams ask for.")
-async def notes(room: str = ""):
-    """Sold with a goal: 30 in total, from ten classmates. Nobody pays before ten are in."""
-    return Response(NOTES, media_type="text/plain; charset=utf-8")
 
 
 @app.get("/xlm-price")

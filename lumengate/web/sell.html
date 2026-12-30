@@ -8,10 +8,11 @@
 <body>
 <header class="bar"><div class="wrap"><a class="brand" href="__ROOT__/lumengate"><svg viewBox="0 0 26 26" aria-hidden="true"><g fill="none" stroke-linecap="round" stroke-width="2.6"><path stroke="#8df0c6" d="M3.5 23V13a9.5 9.5 0 0 1 19 0v10"/><path stroke="#6fb4ff" d="M9.5 23V13.5a3.5 3.5 0 0 1 7 0V23"/></g></svg>Lumengate</a><a href="__ROOT__/lumengate#shelf">Shop</a></div></header>
 <main class="wrap page narrow">
-  <div class="title"><div><h1>Sell something</h1><p class="soft">Notes, a guide, research, or a private link to a file. You get a link to share. The buyers' money goes straight to your account.</p></div></div>
+  <div class="title"><div><h1>Sell something</h1><p class="soft">Notes, a guide, research. A PDF, a picture or a text. You get a link to share, and the buyers' money goes to your account.</p></div></div>
   <form class="card form" id="form">
     <label>Title, which everybody sees<input id="title" maxlength="80" required placeholder="Notes for the networks exam"></label>
-    <label>What the buyer gets<textarea id="text" rows="7" maxlength="4000" required placeholder="Paste the text, or a private link to your file"></textarea></label>
+    <label id="f-file" hidden>What the buyer gets: a PDF, PNG or JPG, up to 4 MB<input type="file" id="file" accept="application/pdf,image/png,image/jpeg"></label>
+    <label id="f-text"><span id="text-say">What the buyer gets</span><textarea id="text" rows="7" maxlength="4000" placeholder="Paste the text, or a private link to your file"></textarea></label>
     <label>A free sample, which everybody sees (if you like)<textarea id="preview" rows="3" maxlength="300" placeholder="The first lines, or a list of what is inside"></textarea></label>
     <div><div class="tabs"><button type="button" class="quiet on" id="m-goal" aria-pressed="true">I have a goal</button><button type="button" class="quiet" id="m-fall" aria-pressed="false">A price that falls</button></div></div>
     <div class="two" id="f-goal"><label>You want in total<input id="total" inputmode="decimal" value="30"></label>
@@ -20,13 +21,13 @@
     <label>You get from each later one<input id="floor" inputmode="decimal" value="1"></label></div>
     <p class="small soft" id="sum"></p>
     <label>Your Stellar address<input id="pay_to" required placeholder="G…" autocomplete="off" spellcheck="false"></label>
-    <button type="button" class="quiet" id="mine">Use a test account in this browser</button>
+    <div class="tabs"><button type="button" class="quiet" id="touch" hidden>Use my fingerprint account</button><button type="button" class="quiet" id="mine">Use a test account in this browser</button></div>
     <button class="full" id="make">Make the link</button>
     <p class="status" id="status" role="status"></p>
   </form>
   <section class="card" id="done" hidden><h2>Ready to share</h2><p class="link" id="url"></p>
     <div class="row"><button id="copy">Copy the link</button><a class="button quiet" id="see">See it as a buyer</a><a class="button quiet" id="live">Live view</a></div>
-    <p class="small soft">Keep the link. It holds your text, encrypted, and this site stores nothing. If you lose the link, nobody can find it again.</p></section>
+    <p class="small soft">Keep the link. It holds your text, encrypted. A file is stored encrypted, and only this link leads to it. If you lose the link, nobody can find it again.</p></section>
 </main>
 <footer><div class="wrap"><span>Stellar testnet. Play money. Not audited.</span></div></footer>
 <script id="data" type="application/json">__DATA__</script>

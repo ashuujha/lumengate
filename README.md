@@ -72,7 +72,9 @@ Everything below is a real transaction on testnet.
 | [The same report as a group](https://lumengate.vercel.app/report/paid-apis-on-stellar?room=group), then type 3 and **Join a group** | It waits for five people. Send in test people, and all five get it for 2.80 at once |
 | [Exam notes with a goal](https://lumengate.vercel.app/notes), then **Join** and send in test people | The seller wants 30 from ten classmates. Nobody pays until ten are in. Then all get it for 3 |
 | [A report priced in dollars](https://lumengate.vercel.app/report/in-dollars) | 2 USDC, Circle's test USDC. Your test wallet buys its test dollars with test XLM by itself, then pays |
-| [Sell something](https://lumengate.vercel.app/lumengate/sell) | Paste a text or a private link, get a payment link. No account, no code |
+| [Sell something](https://lumengate.vercel.app/lumengate/sell) | Choose a PDF or paste a text, get a payment link. No code |
+| Any item, then **Pay with fingerprint or face** | A Stellar account from a passkey. No wallet, no seed phrase |
+| [Count it yourself](https://lumengate.vercel.app/lumengate#numbers) | What the contract has done, read from its events, with a link to each of the latest transactions |
 | [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Ten attacks on the contract, and what stopped each one |
 
 ## How to run
@@ -137,6 +139,15 @@ The contract takes any Stellar asset. The seller's account has to accept the ass
 
 **Selling without code.** `Lumengate(..., links=True)` adds a page where anybody can sell a text. The link holds the text, encrypted
 with a key of the shop, so the shop stores nothing. The money goes to the author's account.
+
+**Paying with a fingerprint.** A passkey gives the same secret each time a finger, a face or a PIN opens it (WebAuthn PRF). The
+page makes an ordinary Stellar key from it, in memory only. No new contract and no fee service are needed, and devices that share
+passkeys share the account. A passkey belongs to one site, so each shop gives a buyer another account.
+
+**Selling a PDF.** `Lumengate(links=True, files=Folder("sold"))` or `files=VercelBlob(token)`. The file is encrypted before it is
+stored, and only the sale link leads to it. PDF, PNG and JPG, up to 4 MB.
+
+**Numbers from the ledger.** `/lumengate/numbers` counts the contract's events. The shop keeps no count of its own.
 
 **There is no owner, no admin and no upgrade.** An item is the hash of its terms. A new price is a new item, so nobody can change
 the deal for people who already paid.
@@ -217,6 +228,10 @@ US patent 6131085 describes a form of the first. We found no other project that 
 - Money that waits in the contract could be taken by an issuer who can claw back its own asset. XLM has no issuer.
 - Free test dollars depend on somebody selling test USDC on testnet's exchange. When nobody does, the page says so.
 - Selling by link is in XLM only.
+- Fingerprint accounts were tested with Chrome's virtual device, not yet on many phones. Where the device cannot do it, the page says
+  so. On mainnet somebody would still have to send the account its first XLM. A lost passkey is a lost account.
+- The numbers reach back only as far as the network's server remembers, about a week, and include our own tests.
+- Files are not scanned. A buyer sees who sells and a free sample, not whether the file is good.
 - Varial, the wallet that was called Freighter, is built in with its new SDK. Only the test wallet was tried in a real browser.
 - No real users yet. The numbers in this README come from our own tests on testnet.
 - Testnet only. Nobody outside has checked this code.
@@ -229,11 +244,13 @@ US patent 6131085 describes a form of the first. We found no other project that 
 cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 46 tests of the shop, the buyer and the contract together
+pytest                                                # 48 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 170 ways with `cargo mutants`. The tests caught 156 and 9 did not compile. Of the 5 that got
 through, 3 change nothing that matters (such as sending a payment of zero) and 2 change how long entries stay awake.
+
+[SECURITY.md](SECURITY.md) has what we assume, what we tried, and what an auditor should look at first.
 
 GitHub also [checks](.github/workflows/verify.yml) that the contract on testnet is built from this code.
 

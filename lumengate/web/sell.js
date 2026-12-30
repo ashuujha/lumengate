@@ -37,6 +37,28 @@
     buttons.forEach((b) => { b.disabled = false; });
   }
 
+  $("f-file").hidden = !data.files;
+  $("file").onchange = () => {
+    const f = $("file").files[0];
+    $("f-text").hidden = Boolean(f);
+    if (f && f.size > 4000000) say("The file is too big. It can have 4 MB.", true); else say("");
+  };
+  if (data.files) $("text-say").textContent = "Or a text, or a private link";
+
+  const chain = () => L.connect({ rpc: data.rpc, passphrase: data.passphrase, contract: data.contract, friendbot: data.friendbot });
+  const TOUCH_KEY = `lumengate fingerprint account ${data.passphrase}`;
+  L.hasPasskeys().then((yes) => { $("touch").hidden = !yes; });
+  $("touch").onclick = () => busy(async () => {
+    let known = null;
+    try { known = localStorage.getItem(TOUCH_KEY); } catch { /* private window */ }
+    say("Your phone or computer asks for your fingerprint, face or PIN…");
+    const pair = await L.passkey(!known);
+    if (!(await chain().exists(pair.publicKey())) && data.friendbot) { say("Making your account…"); await chain().testPerson(pair); }
+    try { localStorage.setItem(TOUCH_KEY, pair.publicKey()); } catch { /* then the page asks again */ }
+    $("pay_to").value = pair.publicKey();
+    say("");
+  });
+
   $("mine").hidden = !data.friendbot;
   $("mine").onclick = () => busy(async () => {
     let secret = null;
@@ -54,8 +76,20 @@
   $("form").onsubmit = (e) => {
     e.preventDefault();
     busy(async () => {
+      const chosen = data.files && $("file").files[0];
+      if (!chosen && !$("text").value.trim()) throw new Error("Choose a file or write a text.");
+      let file = "";
+      if (chosen) {
+        if (chosen.size > 4000000) throw new Error("The file is too big. It can have 4 MB.");
+        say("Sending the file…");
+        const up = await fetch(`${data.root}/lumengate/file`, { method: "POST", body: chosen });
+        const got = await up.json().catch(() => ({ error: "The file did not arrive. Try again." }));
+        if (!up.ok) throw new Error(got.error);
+        file = got.file;
+      }
       say("Making the link…");
       const form = Object.fromEntries(["title", "text", "price", "floor", "pay_to", "preview"].map((k) => [k, $(k).value]));
+      if (file) Object.assign(form, { file, text: "" });
       if (withGoal) Object.assign(form, { price: $("total").value, floor: "0", goal: $("goal").value.trim() });
       form.price = form.price.replace(",", "."); form.floor = form.floor.replace(",", ".");
       const r = await fetch(`${data.root}/lumengate/sell`, { method: "POST", body: JSON.stringify(form) });

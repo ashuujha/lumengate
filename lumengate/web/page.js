@@ -12,6 +12,21 @@
   const bar = (label) => make("div", { className: "col" }, make("div", { className: "net" }, make("span", { textContent: label || "" })));
 
   // The example in the header: the rule, with the numbers of the text below it.
+  // Counted from the contract's own events. See numbers.py.
+  async function counts() {
+    const n = await fetch(`${data.root}/lumengate/numbers`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!n?.purchases) return;
+    for (const k of ["purchases", "buyers", "paid_back", "joined", "refunded"]) $(`n-${k}`).textContent = n[k].toLocaleString("en-US");
+    $("n-since").textContent = `Since ${new Date(n.since).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, or as far back as Stellar's test server remembers.`;
+    const words = { bought: (e) => `Purchase, buyer number ${e.number}`, joined: () => "Joined a group", paid_back: () => "Money back to an earlier buyer", refunded: () => "Full refund" };
+    const ago = (t) => { const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
+    $("n-latest").replaceChildren(...n.latest.slice(0, 6).map((e) => make("tr", {}, make("td", {}, make("strong", { textContent: words[e.what](e) })),
+      make("td", { className: "n", textContent: money(e.amount) }), make("td", { className: "n soft", textContent: ago(e.at) }),
+      make("td", {}, make("a", { href: `${data.explorer}/tx/${e.tx}`, target: "_blank", rel: "noopener", textContent: "Check it" })))));
+    $("n-contract").href = `${data.explorer}/contract/${n.contract}`;
+    $("numbers").hidden = false;
+  }
+
   function example() {
     const columns = make("div", { className: "columns" });
     $("float").append(columns);
@@ -64,6 +79,7 @@
     if (data.down) $("items").append(make("tr", {}, make("td", { colSpan: 5, className: "soft", textContent: "Stellar cannot be reached right now. Try again in a moment." })));
     if (data.sell) $("sell-link").hidden = $("sell-nav").hidden = false;
     example();
+    counts();
     return;
   }
 
@@ -97,6 +113,10 @@
   const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
   const TEST_KEY = `lumengate test wallet ${data.passphrase}`, PROOF_KEY = `lumengate proof ${data.host}`;
   const testWallet = () => { const secret = recall(TEST_KEY); return secret ? S.Keypair.fromSecret(secret) : null; };
+  // A fingerprint account lives in memory only. After a reload the finger opens it again.
+  const TOUCH_KEY = `lumengate fingerprint account ${data.passphrase}`;
+  let touched = null;
+  const near = () => [testWallet(), touched].find((p) => p && p.publicKey() === me) || null; // can sign without asking
   let me = null;
   let card = recall(PROOF_KEY);
   try { me = card && JSON.parse(atob(card)).address; } catch { card = null; }
@@ -228,12 +248,12 @@
         myPledge = null;
         toast("The group is complete. It is yours");
         await open();
-      } else if (!seat && myPledge && ready(group, total) && testWallet()?.publicKey() === me) {
+      } else if (!seat && myPledge && ready(group, total) && near()) {
         say("wait-status", "Everybody is here. Buying for the whole group…");
         // The first in line pays the fee. The others step in when that takes too long.
         if (group[0].buyer !== me) await L.sleep(12000 + Math.random() * 8000);
         if (await chain.seat(terms, me)) return;
-        await chain.start(terms, me, L.signWith(testWallet())).catch(() => {}); // or somebody else was faster
+        await chain.start(terms, me, L.signWith(near())).catch(() => {}); // or somebody else was faster
       }
     } finally { moving = false; }
   }
@@ -262,9 +282,10 @@
     const open = Boolean(goal) && !seat && total + 1 < goal && $("late").hidden;
     $("pay").classList.toggle("goal", open);
     $("test").classList.toggle("quiet", open);
-    $("wallet").classList.toggle("quiet", open);
+    $("wallet").classList.toggle("quiet", open || playMoney);
     $("join").classList.toggle("quiet", !open);
     $("test").textContent = open ? `Or buy it alone for ${money(each(total + 1))} ${assetCode}, with test money` : "Buy with free test money";
+    $("touch").textContent = open ? "Join with fingerprint or face" : "Pay with fingerprint or face";
     $("wallet").textContent = open ? "Or buy it alone with Varial" : "Buy with Varial";
     $("join").textContent = !open ? "Join a group" : playMoney ? "Join with free test money" : "Join with Varial";
     $("group-title").textContent = open ? "Join the group" : "Too much for one?";
@@ -550,8 +571,12 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
       frame.setAttribute("sandbox", "");
       box.replaceChildren(frame);
     } else if (type.startsWith("text/")) box.replaceChildren(make("pre", { textContent: text() }));
-    else box.replaceChildren(make("a", { className: "button", href: URL.createObjectURL(new Blob([bytes], { type })),
-      download: resource.split("?")[0].split("/").pop() || "file", textContent: "Save the file" }));
+    else {
+      const end = { "application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg" }[type.split(";")[0]];
+      const name = end ? `${$("title").textContent.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/ +/g, " ").trim() || "file"}.${end}` : resource.split("?")[0].split("/").pop() || "file";
+      box.replaceChildren(make("p", { className: "soft filename", textContent: `${name}, ${(bytes.byteLength / 1e6).toFixed(bytes.byteLength < 1e5 ? 3 : 1)} MB` }),
+        make("a", { className: "button", href: URL.createObjectURL(new Blob([bytes], { type })), download: name, textContent: "Save the file" }));
+    }
     const print = L.hex(await L.sha256(bytes));
     // What the seller put on the ledger for everybody. Its own word would not be worth much.
     const known = (await chain.quote(terms).catch(() => ({}))).print;
@@ -620,8 +645,11 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     e.preventDefault();
     if (!limit()) return;
     const most = Math.round(Number($("most").value.replace(",", ".")) * 1e7);
-    busy("status", async () => {
-      const w = playMoney ? await testPerson() : await varial();
+    joinWith(most, () => (playMoney ? testPerson() : varial()));
+  };
+  function joinWith(most, wallet) {
+    return busy("status", async () => {
+      const w = await wallet();
       say("status", "Locking your money in the contract…");
       await chain.join(terms, w.who, most, w.sign);
       card = await L.proof(data.host, w.who, w.signMessage);
@@ -629,14 +657,25 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
       keep(PROOF_KEY, card);
       await refresh();
     });
+  }
+  L.hasPasskeys().then((yes) => {
+    $("touch").hidden = !yes;
+    $("touch-old").hidden = !yes || Boolean(recall(TOUCH_KEY));
+  });
+  const byTouch = (isNew) => {
+    const most = Math.round(Number($("most").value.replace(",", ".")) * 1e7);
+    if ($("pay").classList.contains("goal") && limit()) return joinWith(most, () => touch(isNew));
+    return busy("status", async () => { const w = await touch(isNew); await purchase(w.who, w.sign, w.signMessage); });
   };
+  $("touch").onclick = () => byTouch(!recall(TOUCH_KEY));
+  $("touch-old").onclick = () => byTouch(false);
   $("start").onclick = () => busy("wait-status", async () => {
-    const w = await varial();
+    const w = await buyerWallet("wait-status");
     await chain.start(terms, w.who, w.sign);
     await refresh();
   });
   $("leave").onclick = () => busy("wait-status", async () => {
-    const pair = testWallet(), w = pair?.publicKey() === me ? { sign: L.signWith(pair) } : await varial();
+    const w = await buyerWallet("wait-status");
     say("wait-status", "Taking your money back…");
     await chain.leave(terms, me, w.sign);
     toast("Your money is back");
@@ -661,6 +700,32 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     const w = await testPerson();
     await purchase(w.who, w.sign, w.signMessage);
   });
+
+  const signer = (pair) => ({ who: pair.publicKey(), sign: L.signWith(pair), signMessage: L.signMessageWith(pair) });
+
+  // Whoever bought it here, in whatever way they paid.
+  async function buyerWallet(where) {
+    if (near()) return signer(near());
+    if (recall(TOUCH_KEY) !== me) return varial();
+    say(where, "Use your fingerprint or face…");
+    touched = await L.passkey(false);
+    if (touched.publicKey() !== me) throw new Error("That is another account. Choose the passkey that you paid with.");
+    return signer(touched);
+  }
+
+  async function touch(isNew) {
+    say("status", isNew ? "Your phone or computer asks for your fingerprint, face or PIN, maybe twice…" : "Use your fingerprint or face…");
+    touched ||= await L.passkey(isNew);
+    const who = touched.publicKey();
+    keep(TOUCH_KEY, who);
+    if (!(await chain.exists(who))) {
+      if (!playMoney) throw new Error(`Your account is ${who}. Send it some XLM, then press the button again.`);
+      say("status", "Giving your new account free test money…");
+      await chain.testPerson(touched);
+    }
+    if (dollars && playMoney) { say("status", `Getting you test ${assetCode} for your test XLM…`); await funded(touched); }
+    return signer(touched);
+  }
 
   async function varial() {
     const f = window.freighterApi;
@@ -698,9 +763,8 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
 
   $("refund").onclick = () => busy("late-status", async () => {
     say("late-status", "Asking the contract for the money…");
-    const secret = recall(TEST_KEY);
-    const pair = secret ? S.Keypair.fromSecret(secret) : playMoney && !me ? await chain.testPerson() : null;
-    const w = pair ? { who: pair.publicKey(), sign: L.signWith(pair) } : await varial();
+    const pair = near() || (me ? null : testWallet() || (playMoney && await chain.testPerson()));
+    const w = pair ? { who: pair.publicKey(), sign: L.signWith(pair) } : await buyerWallet("late-status");
     const had = Boolean(mySeat);
     for (let i = 0; i < 12 && Number((await chain.quote(terms)).buyers) > 0; i++) await chain.refund(terms, w.who, w.sign);
     if (had) { refunded = true; mySeat = null; toast("Everything came back to you"); }
@@ -708,9 +772,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
   });
 
   $("claim").onclick = () => busy("status", async () => {
-    const secret = recall(TEST_KEY);
-    const pair = secret && S.Keypair.fromSecret(secret);
-    const w = pair && pair.publicKey() === me ? { who: me, sign: L.signWith(pair) } : await varial();
+    const w = await buyerWallet("status");
     await chain.claim(terms, me, w.who, w.sign);
     await refresh();
   });

@@ -90,7 +90,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(2000)
     with scene("title"):
         page.wait_for_timeout(1300)
-        caption(page, "A shared price for reports, data and API answers. <b>On Stellar.</b>")
+        caption(page, "One price for the whole class. <b>On Stellar.</b>")
         page.wait_for_timeout(4000)
     bigger(page, "#how", 1.3)
     page.evaluate("document.querySelector('#how').scrollIntoView({block: 'center', behavior: 'instant'})")
@@ -147,7 +147,7 @@ with sync_playwright() as p:
         page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
         caption(page, "Your money waits in the contract. <b>You can leave at any time.</b>")
         page.wait_for_timeout(3800)
-    with scene("group", 5):
+    with scene("group", 7):
         caption(page, "Nine classmates join, sped up.")
         for _ in range(6):
             if page.evaluate("!document.querySelector('#got').hidden"):
@@ -179,6 +179,24 @@ with sync_playwright() as p:
         page.wait_for_selector("#done:not([hidden])", timeout=60_000)
         caption(page, "One link to share. <b>The money goes to you.</b>")
         page.wait_for_timeout(3600)
+
+    # Chrome's own test device stands in for the finger. Everything else is as on a phone.
+    finger = page.context.new_cdp_session(page)
+    finger.send("WebAuthn.enable")
+    finger.send("WebAuthn.addVirtualAuthenticator", {"options": {
+        "protocol": "ctap2", "ctap2Version": "ctap2_1", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True,
+        "isUserVerified": True, "hasPrf": True, "automaticPresenceSimulation": True}})
+    page.goto(BASE + "/report/paid-apis-on-stellar?room=" + os.urandom(3).hex())
+    bigger(page)
+    page.wait_for_timeout(2500)
+    with scene("finger", 1.5):
+        caption(page, "No wallet, no seed phrase. <b>Pay with your fingerprint.</b>")
+        page.wait_for_timeout(3000)
+        tap(page.locator("#touch"))
+        page.wait_for_selector("#got:not([hidden])", timeout=90_000)
+        page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
+        caption(page, "The finger opens a real Stellar account. <b>Nothing is stored.</b> (Test finger in this film)")
+        page.wait_for_timeout(5200)
 
     page.goto(BASE + "/never")
     bigger(page)
@@ -220,12 +238,20 @@ with sync_playwright() as p:
     with scene("code"):
         caption(page, "For developers it is one line of code. <b>AI agents can buy together too.</b>")
         page.wait_for_timeout(5000)
+    if page.evaluate("!document.querySelector('#numbers').hidden"):
+        page.evaluate("document.querySelector('#numbers').scrollIntoView({block: 'center', behavior: 'instant'})")
+        with scene("numbers"):
+            caption(page, "Every number comes from the ledger. <b>Check it yourself.</b> (Our own tests included)")
+            page.wait_for_timeout(5000)
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
     with scene("end"):
         caption(page, "<b>lumengate.vercel.app</b>")
         page.wait_for_timeout(4000)
     browser.close()
 
+# The story of the notes comes first. Whoever watches ten seconds has seen the idea.
+FIRST = ["alone", "group", "bought", "title"]
+scenes.sort(key=lambda s: FIRST.index(s.stem[3:]) if s.stem[3:] in FIRST else 99)
 (OUT / "list.txt").write_text("".join(f"file '{s.name}'\n" for s in scenes))
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-i", str(OUT / "list.txt"), "-c", "copy", "-movflags", "+faststart",
                 str(OUT / "lumengate-demo.mp4")], check=True)

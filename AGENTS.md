@@ -13,7 +13,8 @@ No environment variables are needed and there are no secrets. The shop uses the 
 `lumengate/deployments.json`, makes its own play accounts there, and gives every visitor free test money.
 
 Optional variables: `PAY_TO` (the seller's address), `KEEPER` (a secret key that can only confirm deliveries), `ORIGIN` (the
-public address of the shop, needed anywhere but on localhost), `ANSWERS` (a file to keep answers in).
+public address of the shop, needed anywhere but on localhost), `ANSWERS` (a file to keep answers in),
+`FILES` (a folder for encrypted files) or `BLOB_READ_WRITE_TOKEN` (the same on Vercel).
 
 ## Run the tests
 
@@ -21,7 +22,7 @@ public address of the shop, needed anywhere but on localhost), `ANSWERS` (a file
 cargo test                                             # the contract: 29 tests, one of them 12,000 random steps
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml          # a Stellar network in one process, for tests without internet
-pytest                                                 # 46 tests: shop, buyer and contract together
+pytest                                                 # 48 tests: shop, buyer and contract together
 ```
 
 `python examples/agents_team_up.py` lets five agents buy one report together at the shop that is online.
@@ -40,6 +41,8 @@ pytest                                                 # 46 tests: shop, buyer a
 | `lumengate/chain.py` | Talking to Stellar |
 | `lumengate/proof.py` | The signed message that shows who bought (SEP-53) |
 | `lumengate/links.py` | A text for sale inside its own encrypted link |
+| `lumengate/files.py` | Where encrypted files for sale are kept |
+| `lumengate/numbers.py` | Counting what the contract did, from its events |
 | `lumengate/web/` | The pages. No build step: plain HTML, CSS and JavaScript |
 | `examples/shop.py` | The demo shop that runs at lumengate.vercel.app |
 | `tests/test_attacks.py`, `tests/test_hard.py` | Everything that once worked against us |

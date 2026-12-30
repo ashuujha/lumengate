@@ -247,3 +247,71 @@ def test_a_seller_with_a_goal_and_a_free_sample(shop):
         old = (await make(goal=0, preview="")).json()  # and a link without either still works
         assert (await shop.http.get(old["url"])).json()["accepts"][0]["extra"]["goal"] == 0
     go(story())
+
+
+PDF = b"%PDF-1.7\n" + bytes(range(256)) * 400
+
+
+def test_a_pdf_is_sold_and_the_store_never_sees_it(shop):
+    async def story():
+        up = await shop.http.post("http://shop/lumengate/file", content=PDF)
+        kept = [f.read_bytes() for f in shop.gate.files._path.iterdir()]
+        assert len(kept) == 1 and b"PDF" not in kept[0] and PDF[50:80] not in kept[0]
+        author = shop.person().public_key
+        form = {"title": "Notes", "text": "", "price": "4", "floor": "1", "pay_to": author, "file": up.json()["file"]}
+        made = (await shop.http.post("http://shop/lumengate/sell", json=form)).json()
+        page = await shop.http.get(made["url"], headers={"Accept": "text/html"})
+        assert page.status_code == 402 and len(made["url"]) < 400
+        a = shop.buyer()
+        got = await a.get(made["url"])
+        assert got.content == PDF and got.headers["content-type"] == "application/pdf"
+        shop.gate.shelf._db.execute("DELETE FROM answers")  # a shop that lost its memory makes the same copy again
+        assert (await shop.buyer().get(made["url"])).content == PDF
+        for body in (b"", b"<html><script>alert(1)</script>", b"MZ\x90", b"PK\x03\x04", b"%PDF-" + b"x" * 4_000_000):
+            assert (await shop.http.post("http://shop/lumengate/file", content=body)).status_code == 400
+        for file in ("x", "../../etc/passwd", made["resource"][3:], 7, ["a"], form["file"][:-4] + "AAAA"):
+            assert (await shop.http.post("http://shop/lumengate/sell", json={**form, "file": file})).status_code == 400, file
+        codes = [(await shop.http.post("http://shop/lumengate/file", content=b"%PDF-1")).status_code for _ in range(42)]
+        assert codes[0] == 200 and codes[-1] == 429
+    go(story())
+
+
+def test_the_numbers_are_counted_once_from_the_ledger():
+    from stellar_sdk import scval
+
+    from lumengate.numbers import Numbers
+
+    who = [Keypair.random().public_key for _ in range(2)]
+
+    def event(i, kind, buyer, **data):
+        topic = [scval.to_symbol(kind), scval.to_bytes(b"i" * 32)] + ([scval.to_address(buyer)] if buyer else [])
+        value = scval.to_map({scval.to_symbol(k): v for k, v in data.items()})
+        return {"id": f"{i}", "topic": [t.to_xdr() for t in topic], "value": value.to_xdr(), "ledgerClosedAt": "2026-12-30T10:00:00Z", "txHash": "ab"}
+    first = [event(1, "bought", who[0], number=scval.to_uint32(1), each=scval.to_int128(100)), event(2, "joined", who[1], most=scval.to_int128(50))]
+    second = [first[1], event(3, "bought", who[1], number=scval.to_uint32(2), each=scval.to_int128(50)),
+              event(4, "paid_back", who[0], amount=scval.to_int128(50)), event(5, "delivered", None, paid=scval.to_int128(1))]
+
+    class Fake:
+        contract = "C"
+        asked: list = []
+
+        async def call(self, method, params):
+            self.asked.append(params)
+            if method == "getHealth":
+                return {"oldestLedger": 1}
+            here = {"latestLedger": 9, "oldestLedgerCloseTime": "1798600000"}
+            if "startLedger" in params:
+                return {**here, "events": first, "cursor": f"{5 << 32}-1"}
+            if params["pagination"]["cursor"] == f"{5 << 32}-1":
+                return {**here, "events": second, "cursor": f"{9 << 32}-1"}
+            return {**here, "events": [], "cursor": f"{9 << 32}-1"}
+
+    async def story():
+        n = Numbers(Fake())
+        for _ in range(2):
+            said = await n.now()
+            n._read = -99
+            assert (said["purchases"], said["buyers"], said["items"], said["joined"], said["paid_back"], said["refunded"]) == (2, 2, 1, 1, 1, 0)
+        assert [e["what"] for e in said["latest"]] == ["paid_back", "bought", "joined", "bought"]
+        assert said["latest"][1]["amount"] == "50" and said["latest"][0]["who"] == who[0]
+    asyncio.run(story())

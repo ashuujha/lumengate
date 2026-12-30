@@ -21,9 +21,9 @@
 <main data-page="shop">
 <section class="section wrap duo" id="how">
   <div>
-    <h2 class="t">Every new buyer pays the earlier ones back</h2>
-    <ol><li><b>10</b><span>The first buyer pays the full price.</span></li><li><b>5.5</b><span>The second pays less, and 4.5 of it goes back to the first.</span></li><li><b>1.9</b><span>After ten buyers, all ten have paid the same.</span></li></ol>
-    <p class="lead" style="margin-top:18px;font-size:1rem">Do not want to go first? Join a group: lock the most you would pay, and it buys only when enough people are in.</p>
+    <h2 class="t">Ten classmates, one price</h2>
+    <ol><li><b>30</b><span>What a student wants for her exam notes.</span></li><li><b>3</b><span>What each pays, once ten are in. Before that nobody pays, and anybody can leave.</span></li><li><b>2.5</b><span>What all have paid after two more buy. The difference went back to the first ten.</span></li></ol>
+    <p class="lead" style="margin-top:18px;font-size:1rem">Sharing the link makes it cheaper for you. Sharing the file does not. No goal? Then the first buyer pays in full and every new one pays them back, as in the chart.</p>
   </div>
   <div class="card" aria-hidden="true"><div id="float"></div><div class="legend"><span><i></i>What it has cost them</span><span><i class="b"></i>Came back</span></div></div>
 </section>
@@ -32,11 +32,18 @@
   <p class="lead">Really for sale on Stellar's test network. No wallet needed. If the seller does not deliver, the contract refunds everyone.</p>
   <div class="card" style="margin-top:32px"><table class="shelf"><thead><tr><th>Item</th><th class="n">Buyers</th><th class="n">Each has paid</th><th class="n">Price now</th><th></th></tr></thead><tbody id="items"></tbody></table></div>
 </section>
+<section class="section wrap" id="numbers" hidden>
+  <h2 class="t">Count it yourself</h2>
+  <p class="lead">Everything the contract has done, read from Stellar's test network. It includes our own tests and the test buyers on this site.</p>
+  <dl class="stats five" style="margin-top:32px"><div><dt>Purchases</dt><dd id="n-purchases"></dd></div><div><dt>Accounts that bought</dt><dd id="n-buyers"></dd></div><div><dt>Times money came back</dt><dd id="n-paid_back"></dd></div><div><dt>Joined a group</dt><dd id="n-joined"></dd></div><div><dt>Full refunds</dt><dd id="n-refunded"></dd></div></dl>
+  <div class="card" style="margin-top:16px"><table class="latest"><thead><tr><th>Latest</th><th class="n">Amount</th><th class="n">When</th><th></th></tr></thead><tbody id="n-latest"></tbody></table></div>
+  <p class="small soft" style="margin-top:14px"><span id="n-since"></span> <a id="n-contract" target="_blank" rel="noopener">See the contract</a></p>
+</section>
 <section class="section wrap duo" id="sell">
   <div>
     <h2 class="t">Sell with one line of code</h2>
     <p class="lead" style="margin-top:16px;max-width:44ch">Put a price on a route you already have. People get a payment page. AI agents pay by themselves.</p>
-    <div class="links" id="sell-link" hidden><a class="button quiet" href="__ROOT__/lumengate/sell">No code? Sell a text or a link</a></div>
+    <div class="links" id="sell-link" hidden><a class="button quiet" href="__ROOT__/lumengate/sell">No code? Sell a PDF or a text</a></div>
   </div>
   <pre class="card code"><code>@app.get("/report")
 @gate.share("10", floor="1")

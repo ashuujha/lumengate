@@ -2,6 +2,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import tempfile
 import time
 
 import httpx
@@ -9,6 +10,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from stellar_sdk import Keypair, scval
 
+from lumengate.files import Folder
 from lumengate import Lumengate, proof
 from lumengate.buyer import BadOffer, Buyer, OverBudget, TooFew
 from lumengate.chain import Chain, Terms
@@ -32,7 +34,8 @@ class Shop:
     def new_gate(self, app, name=None):
         self.name = name or f"shop {next(counter)}"
         gate = Lumengate(self.seller.public_key, name=self.name, keeper=self.keeper.secret, contract=self.net["contract"],
-                         rpc=self.net["rpc"], http=self.http, origin="http://shop", links=True)
+                         rpc=self.net["rpc"], http=self.http, origin="http://shop", links=True,
+                         files=Folder(tempfile.mkdtemp()))
         gate.init_app(app)
 
         @app.get("/report")

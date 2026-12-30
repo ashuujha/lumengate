@@ -117,6 +117,7 @@ window.Lumengate = (() => {
     }
 
     const api = {
+      exists: (who) => sequenceOf(who).then(() => true, (e) => { if (/does not exist/.test(e.message)) return false; throw e; }),
       quote: (t) => ask("quote", [termsVal(t)]),
       seat: (t, who) => ask("seat", [termsVal(t), address(who)]),
       buyers: (t, before) => ask("buyers", [termsVal(t), before ? address(before) : S.xdr.ScVal.scvVoid(), S.nativeToScVal(40, { type: "u32" })]),
@@ -196,5 +197,34 @@ window.Lumengate = (() => {
   const signMessageWith = (pair) => async (text) =>
     btoa(String.fromCharCode(...pair.sign(await sha256(new TextEncoder().encode("Stellar Signed Message:\n" + text)))));
 
-  return { connect, proof, signWith, signMessageWith, sha256, hex, sleep };
+  // An account that a fingerprint, a face or the phone's PIN opens. The passkey gives the same
+  // secret every time (WebAuthn PRF), and the Stellar key is made from it. Nothing is stored:
+  // no seed phrase, no wallet, and phones that share passkeys share the account.
+  async function passkey(isNew) {
+    const salt = await sha256(new TextEncoder().encode("lumengate account 1"));
+    const random = (n) => crypto.getRandomValues(new Uint8Array(n));
+    const prf = { eval: { first: salt } };
+    const ask = async (allowCredentials) => (await navigator.credentials.get({ publicKey: { challenge: random(32), rpId: location.hostname,
+      userVerification: "required", allowCredentials, extensions: { prf } } })).getClientExtensionResults().prf?.results?.first;
+    let secret;
+    try {
+      if (isNew) {
+        const made = await navigator.credentials.create({ publicKey: { challenge: random(32), rp: { id: location.hostname, name: "Lumengate" },
+          user: { id: random(16), name: "Lumengate account", displayName: "Lumengate account" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: { residentKey: "required", userVerification: "required" }, extensions: { prf } } });
+        const got = made.getClientExtensionResults().prf;
+        secret = got?.results?.first || (got?.enabled && await ask([{ type: "public-key", id: made.rawId }]));
+      } else secret = await ask([]);
+    } catch (e) {
+      throw new Error(e.name === "NotAllowedError" ? "That was cancelled. Nothing was paid." : "This device could not make a passkey here.");
+    }
+    if (!secret) throw new Error("This device's passkeys cannot hold an account yet. Use another way to pay.");
+    const name = new TextEncoder().encode("lumengate passkey account"), all = new Uint8Array(name.length + 32);
+    all.set(name); all.set(new Uint8Array(secret), name.length);
+    return S.Keypair.fromRawEd25519Seed(S.Buffer ? S.Buffer.from(await sha256(all)) : await sha256(all));
+  }
+  const hasPasskeys = async () => Boolean(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false));
+
+  return { connect, passkey, hasPasskeys, proof, signWith, signMessageWith, sha256, hex, sleep };
 })();

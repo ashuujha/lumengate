@@ -25,8 +25,10 @@ from stellar_sdk import Keypair, StrKey
 from . import proof
 from .chain import NETWORKS, Chain, Terms, deployed
 from .errors import BadProof, ChainDown, LumengateError, NotDelivered, NotPaid, Refused
-from .links import LONGEST_SAMPLE, BadLink, Item, Links, check_goal
+from .files import LONGEST_FILE, Files
+from .links import LONGEST_SAMPLE, BadLink, Item, Links, check_goal, kind_of
 from .money import XLM, Asset, from_stroops, to_stroops
+from .numbers import Numbers
 from .shelf import Shelf
 
 WEB = Path(__file__).parent / "web"
@@ -71,6 +73,7 @@ class Lumengate:
         answers: str = ":memory:",
         origin: str | None = None,
         links: bool = False,
+        files: Files | None = None,
         welcome: tuple[str, str] | None = None,
         http: httpx.AsyncClient | None = None,
     ) -> None:
@@ -86,6 +89,7 @@ class Lumengate:
         origin   the public address, such as https://shop.example. Needed everywhere but on
                  your own computer: buyers sign it, and a Host header can be a lie.
         links    also gives anybody a page, /lumengate/sell, to sell a text of their own.
+                 With files=Folder("sold") or files=VercelBlob(token) they can sell a PDF too.
                  The money goes to them. Your keeper confirms the delivery and pays that fee.
         welcome  a button at the top of the shop page: (text, path).
         """
@@ -114,6 +118,8 @@ class Lumengate:
         if links and not keeper:
             raise ValueError("links needs a keeper: see Lumengate(keeper=...)")
         self.links = Links(keeper) if links and keeper else None
+        self.files, self._uploads = files, []
+        self.numbers = Numbers(self.chain)
         self._tried: dict[Terms, float] = {}
         self.shelf = Shelf(answers)
         self._making: dict[str, asyncio.Lock] = {}
@@ -127,12 +133,15 @@ class Lumengate:
         for path, view in {
             "/lumengate": self._home, "/lumengate/live": self._live, "/lumengate/cheat": self._cheat,
             "/lumengate/routes": self._routes, "/lumengate/health": self._health,
+            "/lumengate/numbers": self.numbers.now,
             "/lumengate/web/{name}": self._file,
         }.items():
             app.add_api_route(path, view, methods=["GET"], include_in_schema=False)
         if self.links:
             app.add_api_route("/lumengate/sell", self._sell, methods=["GET"], include_in_schema=False)
             app.add_api_route("/lumengate/sell", self._make_link, methods=["POST"], include_in_schema=False)
+            if self.files:
+                app.add_api_route("/lumengate/file", self._take_file, methods=["POST"], include_in_schema=False)
             app.add_api_route("/s/{sealed}", self._serve_link, methods=["GET"], include_in_schema=False)
         return app
 
@@ -251,6 +260,11 @@ class Lumengate:
         resource = "/s/" + sealed
 
         async def run() -> Response:
+            if item.file:
+                if not self.files:
+                    raise RuntimeError("this link needs Lumengate(files=...)")
+                body = self.links.unlock(await self.files.get(item.file))
+                return Response(body, media_type=kind_of(body))
             return Response(item.text, media_type="text/plain; charset=utf-8")
         return await self._serve(request, resource, self._terms_of(resource, self._link_info(item)), run)
 
@@ -458,7 +472,23 @@ class Lumengate:
             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", **(headers or {})})
 
     async def _sell(self, request: Request) -> Response:
-        return self._html("sell.html", request, None, contract=self.chain.contract)
+        return self._html("sell.html", request, None, contract=self.chain.contract, files=bool(self.files))
+
+    async def _take_file(self, request: Request) -> Response:
+        now = time.monotonic()
+        self._uploads = [t for t in self._uploads if now - t < 3600]
+        if len(self._uploads) >= 40:
+            raise TooMany("Many files came in during the last hour. Try again later, or sell a link.")
+        parts, size = [], 0
+        async for piece in request.stream():
+            size += len(piece)
+            if size > LONGEST_FILE:
+                raise BadLink("The file is too big. It can have 4 MB.")
+            parts.append(piece)
+        body = b"".join(parts)
+        kind_of(body)
+        self._uploads.append(now)
+        return JSONResponse({"file": self.links.seal_file(await self.files.put(self.links.lock(body)))})
 
     async def _make_link(self, request: Request) -> Response:
         body = b""
@@ -469,7 +499,7 @@ class Lumengate:
         try:
             form = json.loads(body)
             fields = [form.get(k) for k in ("title", "text", "price", "floor", "pay_to")]
-            fields += [form.get("preview", ""), form.get("goal", 0)]
+            fields += [form.get("preview", ""), form.get("goal", 0), form.get("file", "")]
         except (ValueError, AttributeError) as exc:
             raise BadLink("Fill in every field.") from exc
         sealed = self.links.make(*fields)
@@ -558,6 +588,10 @@ class Lumengate:
 
 class NoSuchEdition(LumengateError):
     status = 404
+
+
+class TooMany(LumengateError):
+    status = 429
 
 
 class NoOrigin(LumengateError):

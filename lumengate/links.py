@@ -35,6 +35,7 @@ class Item:
     floor: int
     pay_to: str
     preview: str = ""  # a free sample, which everybody sees
+    file: str = ""     # where the encrypted file is, when it is a file and not a text
     goal: int = 0      # how many buyers the seller hopes for. The page then offers a group first
 
 
@@ -43,7 +44,7 @@ class Links:
         self._box = SecretBox(hashlib.sha256(b"lumengate links " + secret.encode()).digest())
 
     def make(self, title: object, text: object, price: object, floor: object, pay_to: object,
-             preview: object = "", goal: object = 0) -> str:
+             preview: object = "", goal: object = 0, file: object = "") -> str:
         """Checks everything that a stranger typed, and returns the end of the link."""
         if not all(isinstance(v, str) for v in (title, text, price, floor, pay_to, preview)):
             raise BadLink("Fill in every field.")
@@ -52,7 +53,12 @@ class Links:
             raise BadLink(f"The free sample can have {LONGEST_SAMPLE} characters.")
         if not title or len(title) > LONGEST_TITLE or not title.isprintable():
             raise BadLink(f"The title needs 1 to {LONGEST_TITLE} characters.")
-        if not text or len(text) > LONGEST_TEXT:
+        where = self.open_file(file) if file else ""
+        if where:
+            text = ""
+        elif file:
+            raise BadLink("The file did not arrive. Choose it again.")
+        elif not text or len(text) > LONGEST_TEXT:
             raise BadLink(f"The text needs 1 to {LONGEST_TEXT} characters. For something longer, sell a link to it.")
         try:
             top, low = to_stroops(price.strip()), to_stroops(floor.strip() or "0", zero_ok=True)
@@ -63,7 +69,7 @@ class Links:
         goal = check_goal(goal, top, low)
         if not StrKey.is_valid_ed25519_public_key(pay_to):
             raise BadLink("That is not a Stellar address. It starts with G and has 56 characters.")
-        body = json.dumps([title, text, top, low, pay_to, preview, goal], ensure_ascii=False, separators=(",", ":")).encode()
+        body = json.dumps([title, text, top, low, pay_to, preview, goal, where], ensure_ascii=False, separators=(",", ":")).encode()
         sealed = base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
         if len(sealed) > LONGEST_LINK:
             raise BadLink("That makes the link too long. Shorten the text, or sell a private link to it.")
@@ -77,15 +83,42 @@ class Links:
                 return None  # a second spelling of the same link would be a second item
             # Links from before samples and goals have five parts.
             title, text, price, floor, pay_to, *more = json.loads(zlib.decompress(self._box.decrypt(raw)))
-            preview, goal = more or ("", 0)
+            preview, goal, file = (*more, *("", 0, "")[len(more):])
         except (ValueError, CryptoError, zlib.error):
             return None
-        return Item(title, text, price, floor, pay_to, preview, goal)
+        return Item(title, text, price, floor, pay_to, preview, file, goal)
+
+    # A file goes to the store encrypted. The store never sees what it holds, and the way
+    # to it is inside the link, which only this shop can read.
+
+    def lock(self, body: bytes) -> bytes:
+        return bytes(self._box.encrypt(body))
+
+    def unlock(self, body: bytes) -> bytes:
+        return self._box.decrypt(body)
+
+    def seal_file(self, where: str) -> str:
+        return base64.urlsafe_b64encode(self._box.encrypt(b"file " + where.encode())).decode()
+
+    def open_file(self, sealed: object) -> str:
+        try:
+            raw = self._box.decrypt(base64.urlsafe_b64decode(str(sealed)))
+        except (ValueError, CryptoError):
+            return ""
+        return raw[5:].decode() if raw.startswith(b"file ") else ""
 
     @staticmethod
     def info(item: Item, wait: int) -> dict:
         return {"price": from_stroops(item.price), "floor": from_stroops(item.floor), "asset": "XLM", "wait": wait, "title": item.title,
                 "preview": item.preview, "goal": item.goal}
+
+
+def kind_of(body: bytes) -> str:
+    """The type of a file, by what is in it. Only types that cannot run anything."""
+    for start, kind in ((b"%PDF-", "application/pdf"), (b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")):
+        if body.startswith(start):
+            return kind
+    raise BadLink("Only PDF, PNG and JPG files can be sold here.")
 
 
 def check_goal(goal: object, price: int, floor: int) -> int:
