@@ -24,6 +24,7 @@ cargo build --manifest-path devnet/Cargo.toml          # a Stellar network in on
 pytest                                                 # 46 tests: shop, buyer and contract together
 ```
 
+`python examples/agents_team_up.py` lets five agents buy one report together at the shop that is online.
 `python scripts/testnet.py` replays the whole story on the real testnet and writes `docs/TESTNET.md`.
 `python scripts/stress.py 40` sends a crowd and writes `docs/STRESS.md`.
 

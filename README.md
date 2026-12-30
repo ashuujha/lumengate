@@ -71,6 +71,7 @@ Everything below is a real transaction on testnet.
 | [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
 | [The same report as a group](https://lumengate.vercel.app/report/paid-apis-on-stellar?room=group), then type 3 and **Join a group** | It waits for five people. Send in test people, and all five get it for 2.80 at once |
 | [Exam notes with a goal](https://lumengate.vercel.app/notes/computer-networks), then **Join** and send in test people | The seller wants 30 from ten classmates. Nobody pays until ten are in. Then all get it for 3 |
+| [A report priced in dollars](https://lumengate.vercel.app/report/in-dollars) | 2 USDC, Circle's test USDC. Your test wallet buys its test dollars with test XLM by itself, then pays |
 | [Sell something](https://lumengate.vercel.app/lumengate/sell) | Paste a text or a private link, get a payment link. No account, no code |
 | [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Ten attacks on the contract, and what stopped each one |
 
@@ -101,6 +102,13 @@ answer = await buyer.join(url, at_most="3", patience=3600)       # buys together
 await buyer.money_back()                                         # refunds, and what later buyers paid back
 ```
 
+**Agents that team up.** Five agents want the same report and none may pay more than 3. Each locks its 3, the contract buys for
+all five when the fifth is in, and each has paid 2.80. With fewer than five, everyone takes the money back.
+
+```bash
+python examples/agents_team_up.py      # five agents, the demo shop that is online, test money
+```
+
 It refuses sellers who promise no refund, and it compares what it got with the fingerprint that the seller put on the ledger.
 
 Claude and other assistants can do the same through MCP: `LUMENGATE_SECRET=S... python -m lumengate.mcp`
@@ -121,6 +129,9 @@ they bought.
 
 **A seller with a goal.** `@gate.share("300", goal=10)` says "30 each, once 10 are in", and the page offers the group first.
 The seller gets the 300 when the tenth joins, and nobody pays before that. `preview="..."` shows a free sample to everybody.
+
+**Prices in dollars.** `@gate.share("2", asset=USDC_TESTNET)` prices one item in USDC, or `Lumengate(asset=...)` the whole shop.
+The contract takes any Stellar asset. The seller's account has to accept the asset first.
 
 **Answers that get old.** `@gate.share("1", every=3600)` sells a new edition every hour, each with its own buyers.
 
@@ -204,6 +215,8 @@ US patent 6131085 describes a form of the first. We found no other project that 
 - An agent's budget counts from when the program starts, not across restarts.
 - Ordinary x402 clients cannot pay the `equal-share` scheme. Use `lumengate.buyer` or the page.
 - Money that waits in the contract could be taken by an issuer who can claw back its own asset. XLM has no issuer.
+- Free test dollars depend on somebody selling test USDC on testnet's exchange. When nobody does, the page says so.
+- Selling by link is in XLM only.
 - Varial, the wallet that was called Freighter, is built in with its new SDK. Only the test wallet was tried in a real browser.
 - No real users yet. The numbers in this README come from our own tests on testnet.
 - Testnet only. Nobody outside has checked this code.

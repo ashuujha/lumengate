@@ -128,9 +128,9 @@ async def main(crowd: int) -> None:
                 assert (await b.get("http://shop/report/in-dollars")).status_code == 200
             await in_dollars[0].money_back()
             held = [await usdc._ask("balance", [scval.to_address(p.public_key)]) for p in payers]
-            earned = await usdc._ask("balance", [scval.to_address(seller.public_key)])
-            print("dollars: buyers hold", [from_stroops(h) for h in held], "seller holds", from_stroops(earned))
-            assert held == [to_stroops("8.9")] * 2 and earned == to_stroops("2.2"), (held, earned)
+            got = await usdc._ask("balance", [scval.to_address(seller.public_key)])
+            print("dollars: buyers hold", [from_stroops(h) for h in held], "seller holds", from_stroops(got))
+            assert held == [to_stroops("8.9")] * 2 and got == to_stroops("2.2"), (held, got)
             dollars = "each paid 1.10 USDC, the seller got 2.20"
 
         # 4. A crowd at a seller who never delivers, refunded in batches.

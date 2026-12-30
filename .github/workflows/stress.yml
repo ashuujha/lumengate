@@ -14,6 +14,8 @@ jobs:
         with: {python-version: "3.13"}
       - run: pip install -e .
       - run: python scripts/stress.py 40
+      # Five agents with a limit of 3 each buy a report together, at the shop that is online.
+      - run: python examples/agents_team_up.py
       - run: |
           git config user.name "Ashutosh"
           git config user.email "186135145+ashuujha@users.noreply.github.com"
