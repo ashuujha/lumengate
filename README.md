@@ -142,8 +142,3 @@ through, 3 change nothing that matters (such as sending a payment of zero) and 1
 GitHub also [checks](.github/workflows/verify.yml) that the contract on testnet is built from this code.
 
 The local network does not measure computing cost. That gap let one bug through, which the run on testnet found.
-
-## Where it came from
-
-The idea of a price decorator for FastAPI comes from [AlgoGate](https://github.com/notlevi911/algogate-sdk) (MIT), made for Algorand.
-The code here was written new in December 2026 for Stellar Hacks: Full Orbit, with the help of AI. [Third-party work](THIRD_PARTY.md).
