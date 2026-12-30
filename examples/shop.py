@@ -95,7 +95,7 @@ NOTES = (Path(__file__).parent / "notes.txt").read_text()
 @gate.share("30", title="Exam notes: computer networks in one page", goal=10,
             preview="The five layers. TCP against UDP. Subnets with a worked example. What happens when you open a web page. "
                     "The numbers that exams ask for.")
-async def notes():
+async def notes(room: str = ""):
     """Sold with a goal: 30 in total, from ten classmates. Nobody pays before ten are in."""
     return Response(NOTES, media_type="text/plain; charset=utf-8")
 
@@ -136,6 +136,12 @@ async def never():
 def new_room():
     """The same report as a new item, so that you can be the first buyer."""
     return RedirectResponse(f"/lumengate/live?resource=/report/paid-apis-on-stellar%3Froom%3D{secrets.token_hex(3)}")
+
+
+@app.get("/notes", include_in_schema=False)
+def new_class():
+    """The same notes as a new item, so that you can be the first of the ten."""
+    return RedirectResponse(f"/notes/computer-networks?room={secrets.token_hex(3)}")
 
 
 @app.get("/", include_in_schema=False)

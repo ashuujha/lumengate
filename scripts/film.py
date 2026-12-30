@@ -134,31 +134,33 @@ with sync_playwright() as p:
         caption(page, "You paid 10. After seven buyers it has cost you <b>2.29.</b>")
         page.wait_for_timeout(4200)
 
-    page.goto(BASE + "/report/paid-apis-on-stellar?room=" + os.urandom(3).hex())
+    page.goto(BASE + "/notes")
     bigger(page)
     page.wait_for_timeout(2500)
-    page.evaluate("scrollTo({top: 190, behavior: 'instant'})")
     with scene("alone", 1.2):
-        caption(page, "Nobody wants to go first? <b>Buy as a group.</b>")
-        page.wait_for_timeout(3200)
-        page.locator("#most").press_sequentially("3", delay=200)
-        caption(page, "You pay 3 at most. That takes five people.")
-        page.wait_for_timeout(2600)
+        caption(page, "A student sells her exam notes. <b>She wants 30, from ten classmates.</b>")
+        page.wait_for_timeout(4200)
+        caption(page, "Nobody goes first. Each one joins for 3.")
+        page.wait_for_timeout(2200)
         tap(page.locator("#join"))
         page.wait_for_selector("#wait:not([hidden])", timeout=60_000)
         page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
         caption(page, "Your money waits in the contract. <b>You can leave at any time.</b>")
         page.wait_for_timeout(3800)
     with scene("group", 5):
-        caption(page, "Four more people join, sped up.")
-        for _ in range(2):
+        caption(page, "Nine classmates join, sped up.")
+        for _ in range(6):
+            if page.evaluate("!document.querySelector('#got').hidden"):
+                break
             page.evaluate("document.querySelector('#more').click()")
             page.wait_for_timeout(1500)
             page.wait_for_function("!document.querySelector('#more').disabled || !document.querySelector('#got').hidden", timeout=150_000)
         page.wait_for_selector("#got:not([hidden])", timeout=90_000)
     with scene("bought"):
         page.evaluate("scrollTo({top: 0, behavior: 'smooth'})")
-        caption(page, "The group is complete. <b>All five have it, for 2.80 each.</b>")
+        people = page.evaluate("document.querySelectorAll('.col:not(.ghost)').length")
+        each = page.evaluate("Math.round(Number(document.querySelector('#number').dataset.n) / 1e5) / 100")
+        caption(page, f"The group is complete. <b>All {people} have the notes, for {each:g} each. She has her 30.</b>")
         page.wait_for_timeout(4600)
 
     page.goto(BASE + "/lumengate/sell")
@@ -216,7 +218,7 @@ with sync_playwright() as p:
     bigger(page, "#sell")
     page.evaluate("document.querySelector('#sell').scrollIntoView({block: 'center', behavior: 'instant'})")
     with scene("code"):
-        caption(page, "For sellers it is one line of code. <b>AI agents can buy too.</b>")
+        caption(page, "For developers it is one line of code. <b>AI agents can buy together too.</b>")
         page.wait_for_timeout(5000)
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
     with scene("end"):

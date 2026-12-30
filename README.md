@@ -70,7 +70,7 @@ Everything below is a real transaction on testnet.
 | Scan the code there with your phone and buy it | Then let somebody else buy, and your phone tells you what came back |
 | [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
 | [The same report as a group](https://lumengate.vercel.app/report/paid-apis-on-stellar?room=group), then type 3 and **Join a group** | It waits for five people. Send in test people, and all five get it for 2.80 at once |
-| [Exam notes with a goal](https://lumengate.vercel.app/notes/computer-networks), then **Join** and send in test people | The seller wants 30 from ten classmates. Nobody pays until ten are in. Then all get it for 3 |
+| [Exam notes with a goal](https://lumengate.vercel.app/notes), then **Join** and send in test people | The seller wants 30 from ten classmates. Nobody pays until ten are in. Then all get it for 3 |
 | [A report priced in dollars](https://lumengate.vercel.app/report/in-dollars) | 2 USDC, Circle's test USDC. Your test wallet buys its test dollars with test XLM by itself, then pays |
 | [Sell something](https://lumengate.vercel.app/lumengate/sell) | Paste a text or a private link, get a payment link. No account, no code |
 | [Security test](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Ten attacks on the contract, and what stopped each one |
