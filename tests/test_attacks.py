@@ -143,3 +143,26 @@ def test_a_route_with_shop_false_is_hidden_from_the_shelf_but_still_sells(shop):
         assert (await shop.http.get("http://shop/hidden")).status_code == 402
         assert (await shop.buyer().get("http://shop/hidden")).json() == {"hidden": True}
     go(story())
+
+
+def test_a_shop_with_its_own_keeper_can_confirm_without_delivering(shop):
+    """The contract trusts the keeper's confirmation, not the answer itself. A seller who runs
+    their own keeper can confirm with any hash, be paid, and leave buyers with no refund. This
+    is the documented trust model; the test pins it so the README limit stays true."""
+    from lumengate.errors import Refused
+    from lumengate.money import STROOPS
+
+    async def story():
+        terms = shop.gate.terms("/held-thing", 10 * STROOPS, 1 * STROOPS, 600)
+        before = await shop.balance(shop.seller.public_key)
+        await shop.chain.buy(shop.person(), terms, 10 * STROOPS, [])
+        # Held: the seller is not paid yet, and a refund is still possible.
+        assert await shop.balance(shop.seller.public_key) == before
+        # The keeper confirms a hash that matches nothing the buyer received.
+        import hashlib
+        await shop.chain.deliver(shop.keeper, terms, hashlib.sha256(b"not delivered").digest())
+        assert await shop.balance(shop.seller.public_key) - before == 10 * STROOPS
+        # After the confirmation, no refund is possible for this item.
+        with pytest.raises(Refused):
+            await shop.chain.refund(shop.person(), terms)
+    go(story())

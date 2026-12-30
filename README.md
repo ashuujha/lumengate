@@ -213,6 +213,12 @@ US patent 6131085 describes a form of the first. We found no other project that 
 
 - **The contract knows that something was delivered, not that it is good.** A seller can deliver rubbish on time and be paid. The
   fingerprint on the ledger is the same for everybody, so it can be proved what was sold.
+- **A shop that holds its own keeper key can confirm a delivery without delivering.** The contract releases the seller's money on the
+  keeper's confirmation, not on the buyer receiving anything, and after the first confirmation there are no refunds for that item. On
+  the hosted shop the shop, not the seller, holds the key and the file, so the buyer trusts whoever runs the shop. Refunds protect a
+  buyer only up to that first confirmation.
+- **A buyer can get back part of what they paid, never more.** Nobody profits by joining early; the most anyone gains is the same low
+  price as everybody else. Every payment buys the thing, and the cost of each buyer is always above zero.
 - **A buyer can still copy the answer to a friend**, as with anything digital.
 - If nobody else comes, somebody who bought alone has paid the full price. A group simply does not buy.
 - The price falls slowly after the first few buyers. Ten thousand buyers never bring it below the floor.

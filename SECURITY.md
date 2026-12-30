@@ -16,6 +16,11 @@
 A buyer trusts the seller for the quality of the thing. The contract proves that something was delivered, and that everybody got the
 same, not that it is good.
 
+**The keeper is trusted.** The contract releases the seller's money on the keeper's confirmation (any 32-byte hash), not on the buyer
+receiving an answer, and once an item is confirmed there are no more refunds for it. A seller who runs their own keeper could confirm
+without delivering; a buyer is protected by refunds only up to that first confirmation. On the hosted shop the shop holds the keeper
+key and the file, so for anything sold by link the buyer trusts whoever runs the shop, not the seller alone.
+
 ## What we tried
 
 - 29 contract tests, one of which compares 12,000 random steps with a model, to the last stroop (120,000 in a longer run)
