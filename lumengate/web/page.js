@@ -55,6 +55,7 @@
       $("contract").href = `${data.explorer}/contract/${item.offer.payTo}`;
       if (!$("cheat").href) $("cheat").href = `${data.root}/lumengate/cheat?resource=${encodeURIComponent(item.resource)}`;
     }
+    if (data.down) $("items").append(make("tr", {}, make("td", { colSpan: 5, className: "soft", textContent: "Stellar cannot be reached right now. Try again in a moment." })));
     if (data.sell) $("sell-link").hidden = $("sell-nav").hidden = false;
     example();
     return;
@@ -67,6 +68,7 @@
   const playMoney = Boolean(data.friendbot) && !data.issuer; // free test money is XLM
   const each = (n) => Number(terms.floor) + Math.ceil((Number(terms.price) - Number(terms.floor)) / n);
   const fixed = terms.price === terms.floor;
+  const GROUP = 20; // how many can wait for one item at a time, as in the contract
   // How many have to buy before nobody pays more than this.
   const needed = (most) => Math.max(1, Math.ceil((Number(terms.price) - Number(terms.floor)) / (most - Number(terms.floor))));
   // The size of the group that could buy now, or 0. The contract decides with the same rule.
@@ -235,10 +237,12 @@
 
   function limit() {
     const most = Math.round(Number($("most").value.replace(",", ".")) * 1e7), low = Number(terms.floor);
-    const good = most > low && most < each(count + 1);
+    const fits = most > low && needed(most) <= count + GROUP;
+    const good = fits && most < each(count + 1);
     $("join").disabled = !good;
     if (!$("most").value) { $("most-say").textContent = group.length ? `${people(group.length)} waiting for a group now.` : ""; return good; }
-    if (!good) $("most-say").textContent = most > low ? `It costs ${money(each(count + 1))} right now. Just buy it.` : `It never costs less than ${money(low + 1e5)}.`;
+    if (most > low && !fits) $("most-say").textContent = `That takes ${needed(most)} people, and only ${GROUP} can wait at a time. Offer ${money(Math.ceil(each(count + GROUP) / 1e5) * 1e5)} or more.`;
+    else if (!good) $("most-say").textContent = most > low ? `It costs ${money(each(count + 1))} right now. Just buy it.` : `It never costs less than ${money(low + 1e5)}.`;
     else {
       const all = needed(most), here = count + group.filter((p) => Number(p.most) >= most).length;
       $("most-say").textContent = `That takes ${all} people. ${here ? `${here} ${here === 1 ? "is" : "are"} in, you would be one more.` : "You would be the first."}`;
@@ -527,10 +531,17 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
 
   if (page === "live") {
     const url = location.origin + data.root + resource;
-    const code = window.qrcode(0, "M");
-    code.addData(url); code.make();
-    $("qr").innerHTML = code.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-    $("qr").href = url;
+    try {
+      if (url.length > 700) throw new Error("no phone could read a code that dense");
+      const code = window.qrcode(0, "M");
+      code.addData(url); code.make();
+      $("qr").innerHTML = code.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+      $("qr").href = url;
+    } catch {
+      $("qr").hidden = true;
+      $("qr-say").textContent = "Share this link";
+      $("qr-say").nextElementSibling.textContent = "It is too long for a code to scan.";
+    }
     $("url").textContent = url;
     $("robots").hidden = !playMoney;
     $("more").hidden = false;

@@ -6,7 +6,7 @@ import time
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from stellar_sdk import Keypair, scval
 
 from lumengate import Lumengate, proof
@@ -64,6 +64,11 @@ class Shop:
         async def news():
             self.runs += 1
             return {"run": self.runs}
+
+        @app.get("/hour")
+        @gate.share("1", every=60)
+        async def hour(request: Request, edition: int = 0):
+            return {"edition": edition}
 
         @app.get("/slow")
         @gate.share("10", deliver_within=1)
@@ -175,7 +180,8 @@ def test_each_url_is_its_own_thing(shop):
         assert (await b.get("http://shop/fixed/7")).text == "number 7"
         assert b.spent == 22 * STROOPS
         names = [i["resource"] for i in (await shop.http.get("http://shop/lumengate/routes")).json()]
-        assert names == ["/report", "/plain", "/quick", "/news?edition=" + str(int(time.time()) // 60), "/slow"]
+        assert names == ["/report", "/plain", "/quick", "/news?edition=" + str(int(time.time()) // 60),
+                         "/hour?edition=" + str(int(time.time()) // 60), "/slow"]
     go(story())
 
 
@@ -361,7 +367,7 @@ def test_an_assistant_can_buy_within_its_limit(shop):
         assert (await use("buy", url="http://shop/report"))["paid"] == "0"
         assert "budget" in (await use("buy", url="http://shop/report?q=2"))["error"]
         await shop.buyer().get("http://shop/report")
-        assert (await use("spent")) == {"paid": "10", "cost_by_now": "5.5", "budget": "12"}
+        assert (await use("spent")) == {"paid": "10", "cost_by_now": "5.5", "budget": "12", "locked_for_groups": "0"}
     go(story())
 
 

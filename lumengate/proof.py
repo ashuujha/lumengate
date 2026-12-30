@@ -46,7 +46,7 @@ def check(header: str, host: str) -> str:
         body = json.loads(base64.b64decode(header, validate=True))
         address, until = body["address"], body["until"]
         signature = base64.b64decode(body["signature"], validate=True)
-        if type(until) is not int or not isinstance(address, str):
+        if type(until) is not int or not isinstance(address, str) or len(signature) != 64:
             raise ValueError
         keypair = Keypair.from_public_key(address)
     except (ValueError, KeyError, TypeError, binascii.Error, Ed25519PublicKeyInvalidError) as exc:

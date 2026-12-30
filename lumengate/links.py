@@ -19,6 +19,7 @@ from .errors import LumengateError
 from .money import from_stroops, to_stroops
 
 LONGEST_TEXT, LONGEST_TITLE = 4_000, 80
+LONGEST_LINK = 3_000  # so that the link fits in every browser, proxy and header
 
 
 class BadLink(LumengateError):
@@ -56,7 +57,10 @@ class Links:
         if not StrKey.is_valid_ed25519_public_key(pay_to):
             raise BadLink("That is not a Stellar address. It starts with G and has 56 characters.")
         body = json.dumps([title, text, top, low, pay_to], ensure_ascii=False, separators=(",", ":")).encode()
-        return base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
+        sealed = base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
+        if len(sealed) > LONGEST_LINK:
+            raise BadLink("That makes the link too long. Shorten the text, or sell a private link to it.")
+        return sealed
 
     def open(self, sealed: str) -> Item | None:
         """None for anything that this shop did not make."""

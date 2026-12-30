@@ -4,13 +4,17 @@
 
 Set PAY_TO and KEEPER to use accounts of your own.
 """
+import asyncio
 import hashlib
 import json
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from stellar_sdk import Keypair
@@ -64,12 +68,30 @@ def checksum(text: str = "hello"):
     return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
-@app.get("/network-fees")
-@gate.share("1", floor="0.1", title="Stellar network fees, this hour", every=3600)
-async def network_fees():
-    """Live data: what transactions really pay now. A new edition every hour."""
-    fees = await gate.chain.call("getFeeStats", {})
-    return {"at_ledger": fees["latestLedger"], "contract_calls": fees["sorobanInclusionFee"], "payments": fees["inclusionFee"]}
+@app.get("/xlm-price")
+@gate.share("1", floor="0.1", title="XLM price, last full hour", every=3600)
+async def xlm_price(edition: int = 0):
+    """Live data, a new edition every hour. A route that takes `edition` is told which one it makes.
+
+    The numbers of a finished hour never change. So a shop that has lost its memory makes
+    the same copy again, and every buyer can still check it against the ledger."""
+    end = edition * 3600
+    await asyncio.sleep(max(0.0, min(end + 20 - time.time(), 25)))  # the last trades take a moment to be counted
+    try:
+        async with httpx.AsyncClient(timeout=10) as net:
+            found = (await net.get("https://horizon.stellar.org/trade_aggregations", params={
+                "base_asset_type": "native", "counter_asset_type": "credit_alphanum4", "counter_asset_code": "USDC",
+                "counter_asset_issuer": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+                "resolution": 3_600_000, "start_time": (end - 3600) * 1000, "end_time": end * 1000})).raise_for_status().json()
+        hour = found["_embedded"]["records"][0]
+    except (httpx.HTTPError, LookupError, ValueError) as exc:
+        raise HTTPException(503, "The price source did not answer. You have not lost anything: ask again.") from exc
+    return {
+        "hour_from": datetime.fromtimestamp(end - 3600, timezone.utc).strftime("%d %B %Y, %H:%M UTC"),
+        "market": "XLM in USDC, on Stellar's own exchange",
+        "prices": {k: hour[k] for k in ("open", "high", "low", "close")},
+        "trades": int(hour["trade_count"]), "xlm_traded": hour["base_volume"],
+    }
 
 
 @app.get("/never")

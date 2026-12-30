@@ -23,7 +23,7 @@ import httpx
 from stellar_sdk import Keypair
 
 from . import proof
-from .chain import NETWORKS, Chain, Terms, deployed, each, people_needed
+from .chain import GROUP, NETWORKS, Chain, Terms, deployed, each, people_needed
 from .errors import LumengateError, Refused
 from .money import XLM, Asset, from_stroops, to_stroops
 
@@ -32,6 +32,14 @@ PAY_BACK = 8  # how many earlier buyers to pay in our own transaction
 
 class OverBudget(LumengateError):
     pass
+
+
+class StillWaiting(LumengateError):
+    """The group is not complete yet. The money stays locked until it is, or until money_back()."""
+
+    def __init__(self, here: int, needed: int) -> None:
+        super().__init__(f"{here} of {needed} people are in")
+        self.here, self.needed = here, needed
 
 
 class TooFew(LumengateError):
@@ -76,6 +84,7 @@ class Buyer:
         self.token = asset.contract(net["passphrase"])
         self.chain = Chain(contract, net["passphrase"], rpc or net["rpc"], self.http)
         self.bought: list[Terms] = []
+        self.waiting: dict[Terms, int] = {}  # what is locked for groups, in stroops
         self._seen: dict[str, Terms] = {}
         self._lock = asyncio.Lock()
 
@@ -123,83 +132,137 @@ class Buyer:
                 raise WrongCopy(response)
         return response
 
-    async def join(self, url: str, at_most: str, *, patience: float, every: float = 5) -> httpx.Response:
+    async def join(self, url: str, at_most: str, *, patience: float, every: float = 5, stay: bool = False) -> httpx.Response:
         """Buys it together with others, for `at_most` or less, or not at all.
 
         The contract locks the money and buys for everybody as soon as enough have joined.
         After `patience` seconds without that, this takes the money back and raises TooFew.
+        With `stay` it keeps the place instead and raises StillWaiting: call again to go on
+        waiting, or money_back() to give up. A place from an earlier run of the program is
+        found again, so locked money is never forgotten.
         """
         most = to_stroops(at_most)
         async with self._lock:
             response = await self._open(httpx.URL(url))
             if response.status_code != 402:
+                await self._places()
                 return await self._checked(response)
             terms, target, me = self._terms(response.json()), response.url, self.keypair.public_key
-            if (await self.chain.quote(terms))["next"] > most:
+            quote = await self.chain.quote(terms)
+            mine = next((p["most"] for p in await self.chain.waiting(terms) if p["buyer"] == me), None)
+            if mine is None and quote["next"] <= most:
+                self._seen[str(target)] = await self._pay(response.json())
+                return await self._wait_for(target)
+            if mine is None:
                 self._afford(most)
                 try:
-                    people_needed(terms.price, terms.floor, most)
+                    needed = people_needed(terms.price, terms.floor, most)
                 except ValueError as exc:
                     raise BadOffer(str(exc)) from exc
-                self.spent += most
-                await self.chain.join(self.keypair, terms, most)
-                end, stepped_back = time.monotonic() + patience, False
-                while await self.chain.seat(terms, me) is None:
-                    if await self._complete(terms):
-                        # Everybody sees at the same moment that the group is complete. The first
-                        # in line pays the fee. The others step in when that takes too long.
-                        line = [p["buyer"] for p in await self.chain.waiting(terms)]
-                        if line[:1] != [me] and not stepped_back:
-                            stepped_back = True
-                            await self._seat_within(terms, 12 + random.random() * 12)
-                            continue
-                        try:
-                            await self.chain.start(self.keypair, terms)
-                        except Refused:  # somebody else was faster, or somebody just left
-                            await asyncio.sleep(0.5)
-                    elif time.monotonic() > end:
-                        try:
-                            await self.chain.leave(self.keypair, terms)
-                        except Refused:
-                            if await self.chain.seat(terms, me) is None:
-                                raise
-                            break  # it was bought in that very second
-                        self.spent -= most
-                        raise TooFew(f"not enough people joined at {at_most}. The money is back")
-                    else:
-                        await asyncio.sleep(every)
-                self.bought.append(terms)
-                self._seen[str(target)] = terms
-            else:
-                self._seen[str(target)] = await self._pay(response.json())
+                if needed > quote["buyers"] + GROUP:
+                    raise BadOffer(f"that takes {needed} people, and only {GROUP} can wait at a time. Offer more")
+                await self._spend(most, self.chain.join(self.keypair, terms, most))
+                mine = most
+            elif terms not in self.waiting:
+                self.spent += mine  # locked by an earlier run of this program. It is ours, and it counts
+            self.waiting[terms] = mine
+            needed = people_needed(terms.price, terms.floor, mine)
+            end, stepped_back = time.monotonic() + patience, False
+            while await self.chain.seat(terms, me) is None:
+                line = await self.chain.waiting(terms)
+                had = (await self.chain.quote(terms))["buyers"]
+                if all(p["buyer"] != me for p in line):
+                    if await self.chain.seat(terms, me):
+                        break  # bought between the two questions
+                    self._unlock(terms)
+                    raise TooFew("the group was full, and somebody who offered more took this place. The money is back")
+                if _complete(terms, [p["most"] for p in line], had):
+                    # Everybody sees at the same moment that the group is complete. The first
+                    # in line pays the fee. The others step in when that takes too long.
+                    if line[0]["buyer"] != me and not stepped_back:
+                        stepped_back = True
+                        await self._seat_within(terms, 12 + random.random() * 12)
+                        continue
+                    try:
+                        await self.chain.start(self.keypair, terms)
+                    except Refused:  # somebody else was faster, or somebody just left
+                        await asyncio.sleep(0.5)
+                elif time.monotonic() > end:
+                    if stay:
+                        raise StillWaiting(min(had + sum(p["most"] >= mine for p in line), needed), needed)
+                    try:
+                        await self.chain.leave(self.keypair, terms)
+                    except Refused:
+                        if await self.chain.seat(terms, me) is None:
+                            raise
+                        break  # it was bought in that very second
+                    self._unlock(terms)
+                    raise TooFew(f"not enough people joined at {at_most}. The money is back")
+                else:
+                    await asyncio.sleep(every)
+            self.waiting.pop(terms, None)
+            self.bought.append(terms)
+            self._seen[str(target)] = terms
             return await self._wait_for(target)
+
+    async def _places(self) -> None:
+        """A group can be bought for us while we are not looking."""
+        for terms in list(self.waiting):
+            if await self.chain.seat(terms, self.keypair.public_key):
+                self.waiting.pop(terms)
+                self.bought.append(terms)
+
+    def _unlock(self, terms: Terms) -> int:
+        most = self.waiting.pop(terms, 0)
+        self.spent -= most
+        return most
+
+    async def _spend(self, amount: int, payment) -> str:
+        # Counted before sending: a lost connection can still mean a payment.
+        self.spent += amount
+        try:
+            return await payment
+        except Refused:  # the network said no, so nothing was paid
+            self.spent -= amount
+            raise
 
     async def _seat_within(self, terms: Terms, seconds: float) -> None:
         end = time.monotonic() + seconds
         while time.monotonic() < end and await self.chain.seat(terms, self.keypair.public_key) is None:
             await asyncio.sleep(1)
 
-    async def _complete(self, terms: Terms) -> bool:
-        waiting = [p["most"] for p in await self.chain.waiting(terms)]
-        had = (await self.chain.quote(terms))["buyers"]
-        return any(sum(m >= each(terms.price, terms.floor, had + k) for m in waiting) >= k for k in range(1, len(waiting) + 1))
-
-    async def money_back(self) -> int:
-        """Collects everything that is ours: refunds from sellers who did not deliver, and
-        what later buyers paid back. Returns how much came, in stroops."""
+    async def money_back(self, groups: bool = True) -> int:
+        """Collects everything that is ours: refunds from sellers who did not deliver, what
+        later buyers paid back, and, unless `groups` is off, the money that is locked for
+        groups which have not come together. Returns how much came, in stroops."""
         came, me = 0, self.keypair.public_key
-        for terms in list(self.bought):
-            seat, quote = await self.chain.seat(terms, me), await self.chain.quote(terms)
-            if seat and quote["until"] and quote["until"] < time.time():
-                came += seat["paid"] - seat["back"]
-                while await self.chain.seat(terms, me):
-                    await self.chain.refund(self.keypair, terms)
-                seat = None
-            elif seat and seat["owed"]:
-                came += seat["owed"]
-                await self.chain.claim(self.keypair, terms, me)
-            if seat is None:
-                self.bought.remove(terms)
+        async with self._lock:
+            await self._places()
+            for terms in list(self.waiting) if groups else []:
+                if await self.chain.seat(terms, me) is None:
+                    try:
+                        await self.chain.leave(self.keypair, terms)
+                    except Refused:
+                        # Not waiting any more: bought in this second, or pushed out and paid back.
+                        if await self.chain.seat(terms, me) is None:
+                            self._unlock(terms)
+                        continue
+                    came += self._unlock(terms)
+            for terms in list(self.bought):
+                seat, quote = await self.chain.seat(terms, me), await self.chain.quote(terms)
+                if seat and quote["until"] and quote["until"] < time.time():
+                    try:
+                        while await self.chain.seat(terms, me):
+                            await self.chain.refund(self.keypair, terms)
+                    except Refused:
+                        continue  # the ledger's clock is a little behind ours. Next time
+                    came += seat["paid"] - seat["back"]
+                    seat = None
+                elif seat and seat["owed"]:
+                    came += seat["owed"]
+                    await self.chain.claim(self.keypair, terms, me)
+                if seat is None:
+                    self.bought.remove(terms)
         return came
 
     async def get_when(self, url: str, at_most: str, *, patience: float, every: float = 10) -> httpx.Response:
@@ -263,9 +326,7 @@ class Buyer:
         self._afford(price)
         before = await self.chain.buyers(terms)
         most = sorted((b for b in before), key=lambda b: -(b["paid"] - b["back"]))[:PAY_BACK]
-        # Counted before sending: a lost connection can still mean a payment.
-        self.spent += price
-        await self.chain.buy(self.keypair, terms, price, [b["buyer"] for b in most])
+        await self._spend(price, self.chain.buy(self.keypair, terms, price, [b["buyer"] for b in most]))
         self.bought.append(terms)
         return terms
 
@@ -273,6 +334,11 @@ class Buyer:
         """What everything has cost by now, in stroops. It goes down as others buy."""
         seats = [await self.chain.seat(t, self.keypair.public_key) for t in self.bought]
         return sum(s["paid"] - s["back"] - s["owed"] for s in seats if s)
+
+
+def _complete(terms: Terms, waiting: list[int], had: int) -> bool:
+    """Whether the contract would buy for a group now. The same rule as in `start`."""
+    return any(sum(m >= each(terms.price, terms.floor, had + k) for m in waiting) >= k for k in range(1, len(waiting) + 1))
 
 
 async def _must_be_public(url: httpx.URL) -> None:

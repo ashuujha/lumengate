@@ -88,6 +88,9 @@ class Terms:
                    bytes.fromhex(d["resource"]), str(d["keeper"]), int(d["wait"]))
 
 
+GROUP = 20  # how many can wait for one item at a time, as in the contract
+
+
 def each(price: int, floor: int, n: int) -> int:
     """What each of n buyers has paid in the end. The same sum as in the contract."""
     return floor + -(-(price - floor) // n)

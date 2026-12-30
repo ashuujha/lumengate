@@ -16,7 +16,9 @@ struct Line {
 fn twelve_thousand_random_steps_through_every_function() {
     let mut steps = [0u32; 12];
     let mut groups = [0u32; 21]; // how many groups of each size
-    for seed in 1..=40u64 {
+    // LUMENGATE_SEEDS=400 cargo test --release twelve  runs ten times as long.
+    let seeds = std::env::var("LUMENGATE_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(40u64);
+    for seed in 1..=seeds {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let price = 1 + dice.roll(300 * ONE as u64) as i128;
         let floor = [0, price, dice.roll(price as u64 + 1) as i128][dice.roll(3) as usize];
@@ -50,6 +52,10 @@ fn twelve_thousand_random_steps_through_every_function() {
             let late = held && n > 0 && now > since[i] + t.wait as u64;
             let who = crowd[dice.roll(crowd.len() as u64) as usize].clone();
             // In every second history people would rather wait for a group than go first.
+            // Nobody in this test runs out of money. That would be the token saying no, not us.
+            if !frozen.contains(&who) && w.money.balance(&who) < 400 * ONE {
+                w.mint.mint(&who, &(1_000 * ONE));
+            }
             let what = match dice.roll(12) as usize {
                 w @ 0..=3 if seed % 2 == 0 && dice.roll(8) > 0 => 8 + (w == 3) as usize * 3,
                 10 if seed % 2 == 0 && dice.roll(3) > 0 => 8,

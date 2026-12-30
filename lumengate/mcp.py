@@ -11,7 +11,7 @@ import os
 
 from mcp.server.mcpserver import MCPServer
 
-from .buyer import Buyer
+from .buyer import Buyer, StillWaiting
 from .errors import LumengateError
 from .money import from_stroops
 
@@ -35,15 +35,20 @@ def build(buyer: Buyer) -> MCPServer:
         return await pay(buyer.get(url))
 
     @server.tool()
-    async def join(url: str, at_most: str, minutes: int = 5) -> dict:
-        """Buy a page together with others, for `at_most` or less. When not enough people
-        join within that time, nothing is bought and the money comes back."""
-        return await pay(buyer.join(url, at_most, patience=min(max(minutes, 1), 60) * 60))
+    async def join(url: str, at_most: str, seconds: int = 30) -> dict:
+        """Buy a page together with others, for `at_most` or less. The money is locked until
+        enough people are in. If that takes longer than `seconds`, this says that it is still
+        waiting: call it again later to see, or money_back to give up and unlock the money."""
+        return await pay(buyer.join(url, at_most, patience=min(max(seconds, 1), 50), stay=True))
 
     async def pay(purchase) -> dict:
         before = buyer.spent
         try:
             response = await purchase
+        except StillWaiting as exc:
+            return {"waiting": True, "people_in": exc.here, "people_needed": exc.needed,
+                    "locked": from_stroops(sum(buyer.waiting.values())),
+                    "note": "Not bought yet. Call join again later, or money_back to give up."}
         except LumengateError as exc:
             return {"error": str(exc), "paid": from_stroops(buyer.spent - before)}
         said = {"status": response.status_code, "paid": from_stroops(buyer.spent - before), "content": response.text}
@@ -53,14 +58,17 @@ def build(buyer: Buyer) -> MCPServer:
 
     @server.tool()
     async def money_back() -> dict:
-        """Collect refunds from sellers who did not deliver, and what later buyers paid back."""
+        """Collect refunds from sellers who did not deliver, what later buyers paid back, and
+        the money that is locked for groups which have not come together."""
         return {"came_back": from_stroops(await buyer.money_back())}
 
     @server.tool()
     async def spent() -> dict:
         """What was paid in total, and what it has really cost after the money that came back."""
-        return {"paid": from_stroops(buyer.spent), "cost_by_now": from_stroops(await buyer.really_spent()),
-                "budget": from_stroops(buyer.budget)}
+        locked = sum(buyer.waiting.values())
+        return {"paid": from_stroops(buyer.spent - locked), "cost_by_now": from_stroops(await buyer.really_spent()),
+                "budget": from_stroops(buyer.budget),
+                "locked_for_groups": from_stroops(sum(buyer.waiting.values()))}
 
     return server
 

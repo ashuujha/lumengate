@@ -7,10 +7,11 @@ import inspect
 import ipaddress
 import json
 import logging
+import random
 import time
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, get_args, get_origin
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import httpx
@@ -37,6 +38,7 @@ FILES = {
 }
 log = logging.getLogger("lumengate")
 EDITION = "edition"
+SEVERAL = (list, set, frozenset, tuple)
 # x402 version 2 names for the three headers.
 OFFER, PROOF, RECEIPT = "PAYMENT-REQUIRED", "PAYMENT-SIGNATURE", "PAYMENT-RESPONSE"
 
@@ -164,8 +166,13 @@ class Lumengate:
             except NameError:
                 signature = inspect.signature(func)
 
+            # FastAPI hands over the request once. If the route asks for it, we read it there.
+            own = next((p.name for p in signature.parameters.values() if p.annotation is Request), None)
+
             @wraps(func)
-            async def paid(*args: Any, _lg_request: Request, **kwargs: Any) -> Any:
+            async def paid(*args: Any, **kwargs: Any) -> Any:
+                _lg_request = kwargs[own] if own else kwargs.pop("_lg_request")
+
                 async def run() -> Any:
                     if inspect.iscoroutinefunction(func):
                         return await func(*args, **kwargs)
@@ -178,7 +185,7 @@ class Lumengate:
             extra = inspect.Parameter("_lg_request", inspect.Parameter.KEYWORD_ONLY, annotation=Request)
             tail = [p for p in params if p.kind is inspect.Parameter.VAR_KEYWORD]
             head = [p for p in params if p.kind is not inspect.Parameter.VAR_KEYWORD]
-            paid.__signature__ = signature.replace(parameters=[*head, extra, *tail])  # type: ignore[attr-defined]
+            paid.__signature__ = signature.replace(parameters=[*head, *([] if own else [extra]), *tail])  # type: ignore[attr-defined]
             paid.__lumengate__ = {  # type: ignore[attr-defined]
                 "price": from_stroops(top), "floor": from_stroops(low), "asset": self.asset.code, "wait": wait, "every": every,
                 "title": title or (inspect.getdoc(func) or func.__name__.replace("_", " ")).split("\n")[0],
@@ -201,7 +208,7 @@ class Lumengate:
     async def _serve_route(self, request: Request, price: int, floor: int, wait: int, every: int | None, run: Callable) -> Response:
         if request.method not in ("GET", "HEAD"):
             raise RuntimeError("@gate.share() is for GET routes: everyone gets the same answer")
-        resource = _resource(request.url.path, request.url.query, _asks_for(request.scope["route"]))
+        resource = _resource(request.url.path, request.url.query, _asks_for(request.scope["route"]), every)
         terms = self.terms(resource, price, floor, wait)
         if every:
             now, asked = int(time.time()) // every, request.query_params.get(EDITION)
@@ -258,7 +265,7 @@ class Lumengate:
         media_type, body = kept
         receipt = {"success": True, "network": self.net["id"], "payer": buyer, "contract": self.chain.contract}
         return Response(body, media_type=media_type, headers={
-            RECEIPT: _b64(receipt), "Cache-Control": "private, no-store",
+            RECEIPT: _b64(receipt), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
             "ETag": f'"{hashlib.sha256(body).hexdigest()}"'})
 
     async def _tidy(self, resource: str, terms: Terms, run: Callable) -> None:
@@ -290,7 +297,7 @@ class Lumengate:
         """Confirms the answer on the ledger, once. That is what pays the seller."""
         async with self._keeping:  # one at a time: one account has one sequence number
             await self.wake_play_accounts()
-            for attempt in range(3):
+            for attempt in range(6):
                 quote = await self.chain.quote(terms)
                 if quote["print"] is not None:
                     return
@@ -300,9 +307,12 @@ class Lumengate:
                     await self.chain.deliver(self.keeper, terms, print_)
                     self._quotes.pop(terms, None)
                     return
-                except Refused:  # perhaps another copy of this server was faster
-                    if attempt == 2:
+                except Refused:
+                    # Another copy of this server delivered it, or used the keeper's account
+                    # for something else in the same second. Look again, a little later.
+                    if attempt == 5:
                         raise
+                    await asyncio.sleep(random.random() * (attempt + 1))
 
     async def _answer(self, resource: str, run: Callable) -> tuple[tuple | None, Response | None]:
         kept = await run_in_threadpool(self.shelf.get, resource)
@@ -331,9 +341,15 @@ class Lumengate:
         now = time.monotonic()
         held = self._quotes.get(terms)
         if held is None or now - held[0] > 2:  # so that a flood of visitors is not a flood of calls
+            try:
+                fresh = await self.chain.quote(terms)
+            except ChainDown:
+                if held is None:
+                    raise
+                return held[1]  # what we knew a moment ago is better than an error page
             if len(self._quotes) > 5_000:
                 self._quotes.clear()
-            held = (now, await self.chain.quote(terms))
+            held = (now, fresh)
             self._quotes[terms] = held
         return held[1]
 
@@ -387,7 +403,8 @@ class Lumengate:
     async def _on_error(self, request: Request, exc: LumengateError) -> Response:
         headers = {"Cache-Control": "no-store", "Vary": f"Accept, {PROOF}"}
         if isinstance(exc, NotPaid):
-            headers[OFFER] = _b64(exc.offer)
+            if len(packed := _b64(exc.offer)) < 6_000:  # longer ones break proxies. The body says the same
+                headers[OFFER] = packed
             if "text/html" in request.headers.get("accept", ""):
                 return self._html("buy.html", request, exc.offer, 402, headers)
             return JSONResponse({**exc.offer, "error": str(exc)}, 402, {**headers, "X-Content-Type-Options": "nosniff"})
@@ -456,9 +473,11 @@ class Lumengate:
 
     async def _home(self, request: Request) -> Response:
         """What this shop sells, and how each thing is doing."""
-        return self._html("shop.html", request, None, items=await self._routes(request), welcome=self.welcome, sell=bool(self.links))
+        items = await self._routes(request, patient=True)
+        return self._html("shop.html", request, None, items=[i for i in items if i["offer"]], welcome=self.welcome,
+                          sell=bool(self.links), down=any(i["offer"] is None for i in items))
 
-    async def _routes(self, request: Request) -> list[dict]:
+    async def _routes(self, request: Request, patient: bool = False) -> list[dict]:
         # Only what the seller wrote down. What people looked up is nobody else's business.
         names = [r.path for r in _priced(request.app) if "{" not in r.path and not _needs_query(r)]
         items = []
@@ -467,8 +486,13 @@ class Lumengate:
             if found:
                 name, info = found
                 terms = self._terms_of(name, info)
-                offer = await self._offer(request, name, terms)
-                items.append({"resource": name, **info, "offer": offer["accepts"][0]})
+                try:
+                    offer = (await self._offer(request, name, terms))["accepts"][0]
+                except ChainDown:
+                    if not patient:
+                        raise
+                    offer = None
+                items.append({"resource": name, **info, "offer": offer})
         return items
 
     async def wake_play_accounts(self) -> None:
@@ -499,7 +523,7 @@ class Lumengate:
         for route in _priced(app):
             if route.path_regex.match(path):
                 info = route.endpoint.__lumengate__
-                name = _resource(path, query, _asks_for(route))
+                name = _resource(path, query, _asks_for(route), info["every"])
                 if info["every"]:
                     asked = dict(parse_qsl(query)).get(EDITION, "")
                     now = int(time.time()) // info["every"]
@@ -524,11 +548,12 @@ def _needs_query(route: Any) -> bool:
     return any(p.field_info.is_required() for p in route.dependant.query_params)
 
 
-def _asks_for(route: Any) -> set[str] | None:
-    """The query parameters that the route reads. None when that cannot be known."""
+def _asks_for(route: Any) -> dict[str, bool] | None:
+    """The query parameters that the route reads, and whether each takes several values.
+    None when that cannot be known."""
     if any(p.annotation is Request for p in inspect.signature(route.endpoint.__wrapped__).parameters.values()):
         return None
-    names, todo = set(), [route.dependant]
+    names, todo = {}, [route.dependant]
     while todo:
         part = todo.pop()
         if part is not route.dependant and part.request_param_name:
@@ -538,13 +563,19 @@ def _asks_for(route: Any) -> set[str] | None:
             kind = p.field_info.annotation
             if inspect.isclass(kind) and issubclass(kind, BaseModel):
                 return None
-            names.add(p.alias)
+            names[p.alias] = any(get_origin(k) in SEVERAL or k in SEVERAL for k in (kind, *get_args(kind)))
     return names
 
 
-def _resource(path: str, query: str, known: set[str] | None = None) -> str:
-    """One name for one thing: ?a=1&b=2 and ?b=2&a=1&utm_source=x are the same."""
-    pairs = sorted(p for p in parse_qsl(query, keep_blank_values=True) if known is None or p[0] in known)
+def _resource(path: str, query: str, known: dict[str, bool] | None = None, editions: Any = None) -> str:
+    """One name for one thing: ?a=1&b=2 and ?b=2&a=1&utm_source=x are the same, and so
+    are ?a=0&a=1 and ?a=1, because the route only sees the last one."""
+    pairs = [p for p in parse_qsl(query, keep_blank_values=True)
+             if (known is None or p[0] in known) and not (editions and p[0] == EDITION)]
+    last = dict(pairs)
+    several = known or {}
+    pairs = sorted(p for p in pairs if several.get(p[0])) + sorted(i for i in last.items() if not several.get(i[0]))
+    pairs.sort()
     return f"{path}?{urlencode(pairs)}" if pairs else path
 
 

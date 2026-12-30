@@ -115,7 +115,8 @@ the deal for people who already paid.
 
 What the tests check:
 
-- After each of 12,000 random steps through every function, the contract holds exactly what it owes, to the last stroop
+- After each of 12,000 random steps through every function, the contract holds exactly what it owes, to the last stroop.
+  We also ran 120,000 once: `LUMENGATE_SEEDS=400 cargo test --release twelve`
 - A group never buys while anybody in it would pay more than their limit, and small pledges cannot block it
 - A seller who invents early buyers earns less, and a buyer who buys twice pays more
 - Two people who buy at the same moment both succeed, at the right prices
@@ -138,7 +139,23 @@ All of these worked once. Each is now a [test](tests/test_attacks.py).
 | Send an AI assistant to an address inside the home network | Public addresses only |
 | Put the payment page inside another site | Blocked by the page's security policy |
 
-We also found that `?utm_source=x` made a new item at the full price. Parameters that the route does not know no longer count.
+A second round, against the parts around the contract:
+
+| What went wrong | Now |
+|---|---|
+| A route that asks FastAPI for the request crashed after the buyer had paid | It works, and there is a test with such a route |
+| An agent that was stopped while waiting for a group forgot the money it had locked | It finds its place again, and `money_back()` unlocks it |
+| A payment that the network refused still used up the agent's budget | Only payments that may have happened count |
+| A group limit that 20 waiting people could never reach locked money for nothing | Refused, on the page and in the agent |
+| Two copies of the shop used the keeper's account in the same second, and one delivery failed | They look again and try again |
+| A shop that had restarted made a new copy of live data, and buyers were told it was not the copy others got | The demo sells an hour that is over, which cannot change. See the limits below |
+| A link with a very long text broke the code to scan and made headers too big for some proxies | Links have a longest size, and long ones are shared as text |
+
+Then 3,000 requests made at random, with broken signatures, strange addresses and half a megabyte of nonsense: no crash, and
+nothing came out unpaid.
+
+We also found that `?utm_source=x` made a new item at the full price. Parameters that the route does not know no longer count,
+and of a parameter given twice only the last one does, as for the route itself.
 
 ## Is this new?
 
@@ -161,8 +178,12 @@ US patent 6131085 describes a form of the first. We found no other project that 
 - If nobody else comes, somebody who bought alone has paid the full price. A group simply does not buy.
 - The price falls slowly after the first few buyers. Ten thousand buyers never bring it below the floor.
 - One person can pose as several buyers. That never pays for them, but the number of buyers is not a number of people.
-- Editions and texts are kept by the shop's server. If it loses them, old editions are gone, and other answers are made again.
-  When the new copy differs, buyers are told.
+- Answers are kept by the shop's server: `Lumengate(answers="answers.db")`. A shop without a disk, like our demo, makes them again
+  after a restart. If a route gives another answer the second time, buyers are told that it is not the copy others got, so
+  such a shop should sell only what comes out the same each time.
+- A shop with `links=True` pays the network fee for confirming each stranger's sale. Somebody can make it pay many small fees.
+- An assistant is kept away from private addresses by looking up the name first. A name that changes its address between the
+  look and the visit gets through.
 - An agent's budget counts from when the program starts, not across restarts.
 - Ordinary x402 clients cannot pay the `equal-share` scheme. Use `lumengate.buyer` or the page.
 - Money that waits in the contract could be taken by an issuer who can claw back its own asset. XLM has no issuer.
@@ -177,7 +198,7 @@ US patent 6131085 describes a form of the first. We found no other project that 
 cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 36 tests of the shop, the buyer and the contract together
+pytest                                                # 45 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 170 ways with `cargo mutants`. The tests caught 156 and 9 did not compile. Of the 5 that got
