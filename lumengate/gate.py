@@ -138,7 +138,7 @@ class Lumengate:
 
     def share(self, price: str, *, floor: str = "0", title: str | None = None,
               deliver_within: int | None = None, every: int | None = None,
-              goal: int = 0, preview: str = "") -> Callable:
+              goal: int = 0, preview: str = "", asset: Asset | None = None) -> Callable:
         """Sell a GET route. Everyone who buys the same URL ends up paying the same.
 
         price  what the first buyer pays, and what the seller gets for it.
@@ -149,6 +149,8 @@ class Lumengate:
                  says "30 each, once 10 are in" and offers a group first. Nobody pays before
                  the group is complete, and you get the whole price when it is.
         preview  a free sample that everybody sees before buying.
+        asset    what this one item costs, when that is not the shop's asset: lumengate.USDC_TESTNET.
+                 Your account has to accept the asset first (a trustline), or the sale is refused.
 
         every  for answers that get old: a new edition every so many seconds. Each edition
                is an item of its own with its own buyers, and stays open to them.
@@ -171,6 +173,8 @@ class Lumengate:
         top, low = to_stroops(price), to_stroops(floor, zero_ok=True)
         if low > top:
             raise ValueError("the floor cannot be higher than the price")
+        sold_in = asset or self.asset
+        token = sold_in.contract(self.net["passphrase"])
 
         def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
             try:
@@ -190,7 +194,7 @@ class Lumengate:
                         return await func(*args, **kwargs)
                     return await run_in_threadpool(func, *args, **kwargs)
 
-                return await self._serve_route(_lg_request, top, low, wait, every, run)
+                return await self._serve_route(_lg_request, top, low, wait, every, run, token)
 
             # FastAPI reads the signature to decide what to inject.
             params = list(signature.parameters.values())
@@ -199,30 +203,32 @@ class Lumengate:
             head = [p for p in params if p.kind is not inspect.Parameter.VAR_KEYWORD]
             paid.__signature__ = signature.replace(parameters=[*head, *([] if own else [extra]), *tail])  # type: ignore[attr-defined]
             paid.__lumengate__ = {  # type: ignore[attr-defined]
-                "price": from_stroops(top), "floor": from_stroops(low), "asset": self.asset.code, "wait": wait, "every": every,
-                "goal": goal, "preview": preview,
+                "price": from_stroops(top), "floor": from_stroops(low), "asset": sold_in.code, "wait": wait, "every": every,
+                "goal": goal, "preview": preview, "issuer": sold_in.issuer, "token": token,
                 "title": title or (inspect.getdoc(func) or func.__name__.replace("_", " ")).split("\n")[0],
             }
             return paid
 
         return decorator
 
-    def terms(self, resource: str, price: int, floor: int, wait: int | None = None, pay_to: str | None = None) -> Terms:
-        return Terms(pay_to or self.pay_to, self.token, price, floor, Terms.name(self.name, resource),
+    def terms(self, resource: str, price: int, floor: int, wait: int | None = None, pay_to: str | None = None,
+              token: str | None = None) -> Terms:
+        return Terms(pay_to or self.pay_to, token or self.token, price, floor, Terms.name(self.name, resource),
                      self.keeper.public_key if self.keeper else self.pay_to,
                      self.deliver_within if wait is None else wait)
 
     def _terms_of(self, name: str, info: dict) -> Terms:
         return self.terms(name, to_stroops(info["price"]), to_stroops(info["floor"], zero_ok=True), info["wait"],
-                          info.get("pay_to"))
+                          info.get("pay_to"), info.get("token"))
 
     # Serving a request
 
-    async def _serve_route(self, request: Request, price: int, floor: int, wait: int, every: int | None, run: Callable) -> Response:
+    async def _serve_route(self, request: Request, price: int, floor: int, wait: int, every: int | None, run: Callable,
+                           token: str | None = None) -> Response:
         if request.method not in ("GET", "HEAD"):
             raise RuntimeError("@gate.share() is for GET routes: everyone gets the same answer")
         resource = _resource(request.url.path, request.url.query, _asks_for(request.scope["route"]), every)
-        terms = self.terms(resource, price, floor, wait)
+        terms = self.terms(resource, price, floor, wait, token=token)
         if every:
             now, asked = int(time.time()) // every, request.query_params.get(EDITION)
             if asked is None:
@@ -231,7 +237,7 @@ class Lumengate:
             if not (asked.isascii() and asked.isdigit() and len(asked) < 12 and str(int(asked)) == asked):
                 raise NoSuchEdition("There is no such edition.")
             resource = _edition(resource, int(asked))
-            terms = self.terms(resource, price, floor, wait)
+            terms = self.terms(resource, price, floor, wait, token=token)
             if int(asked) != now and await run_in_threadpool(self.shelf.get, resource) is None:
                 # Somebody can buy in the last second of an edition and open it in the next one.
                 if int(asked) != now - 1 or not (await self.chain.quote(terms))["buyers"]:
@@ -380,12 +386,13 @@ class Lumengate:
                 "scheme": "equal-share",
                 "network": self.net["id"],
                 "amount": str(quote["next"]),
-                "asset": self.token,
+                "asset": terms.token,
                 "payTo": self.chain.contract,
                 "maxTimeoutSeconds": 120,
                 "extra": {
                     "terms": terms.as_json(), "resource": resource, "site": self.name,
-                    "assetCode": self.asset.code, "decimals": 7,
+                    "assetCode": info.get("asset") or self.asset.code, "decimals": 7,
+                    "issuer": info["issuer"] if "issuer" in info else self.asset.issuer,
                     "buyers": quote["buyers"], "each": str(quote["each"]),
                     "goal": info.get("goal") or 0, "preview": info.get("preview") or "",
                     # The fingerprint of the answer. From the ledger when it was delivered there.

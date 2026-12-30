@@ -86,13 +86,20 @@ window.Lumengate = (() => {
     const ask = async (fn, args) =>
       S.scValToNative(S.xdr.ScVal.fromXDR((await simulate(NOBODY, "0", fn, args)).results[0].xdr, "base64"));
 
-    async function send(who, fn, args, sign) {
+    async function sequenceOf(who) {
       const key = S.xdr.LedgerKey.account(new S.xdr.LedgerKeyAccount({ accountId: S.Keypair.fromPublicKey(who).xdrAccountId() }));
       const found = (await call("getLedgerEntries", { keys: [key.toXDR("base64")] })).entries || [];
       if (!found.length) throw new Error("This account does not exist on this network yet. Send it some XLM first.");
-      const sequence = S.xdr.LedgerEntryData.fromXDR(found[0].xdr, "base64").account().seqNum().toString();
+      return S.xdr.LedgerEntryData.fromXDR(found[0].xdr, "base64").account().seqNum().toString();
+    }
+
+    async function send(who, fn, args, sign) {
+      const sequence = await sequenceOf(who);
       const sim = await simulate(who, sequence, fn, args);
-      const signed = S.TransactionBuilder.fromXDR(await sign(build(who, sequence, fn, args, sim)), passphrase);
+      return submit(S.TransactionBuilder.fromXDR(await sign(build(who, sequence, fn, args, sim)), passphrase));
+    }
+
+    async function submit(signed) {
       const hash = hex(signed.hash());
       for (let i = 0; i < 5; i++) {
         const r = await call("sendTransaction", { transaction: signed.toXDR() });
@@ -141,6 +148,28 @@ window.Lumengate = (() => {
         } catch (e) { return { stopped: true, why: e.failedOnLedger ? "The signature is missing. Stellar threw the transaction out." : e.message, hash: e.hash, sure: Boolean(e.failedOnLedger || e.contract) }; }
       },
       claim: (t, buyer, who, sign) => send(who, "claim", [termsVal(t), address(buyer)], sign),
+      // What an account holds of a token. Nothing, if it cannot hold that token yet.
+      async balance(token, who) {
+        const op = new S.Contract(token).call("balance", address(who));
+        const tx = new S.TransactionBuilder(new S.Account(NOBODY, "0"), { fee: "100", networkPassphrase: passphrase }).addOperation(op).setTimeout(120).build();
+        const sim = await call("simulateTransaction", { transaction: tx.toXDR() });
+        return sim.error ? 0n : BigInt(S.scValToNative(S.xdr.ScVal.fromXDR(sim.results[0].xdr, "base64")));
+      },
+      // Test dollars for a test account: it says that it accepts the asset, and buys some with
+      // its test XLM on the network's own exchange. Test network only.
+      async testDollars(pair, asset, stroops) {
+        const who = pair.publicKey(), wanted = new S.Asset(asset.code, asset.issuer);
+        const amount = (n) => `${n / 10000000n}.${String(n % 10000000n).padStart(7, "0")}`;
+        const tx = new S.TransactionBuilder(new S.Account(who, await sequenceOf(who)), { fee: "1000", networkPassphrase: passphrase })
+          .addOperation(S.Operation.changeTrust({ asset: wanted }))
+          .addOperation(S.Operation.pathPaymentStrictReceive({ sendAsset: S.Asset.native(), sendMax: amount(BigInt(stroops) * 30n),
+            destination: who, destAsset: wanted, destAmount: amount(BigInt(stroops)), path: [] }))
+          .setTimeout(120).build();
+        tx.sign(pair);
+        try { return await submit(tx); } catch (e) {
+          throw new Error(e.failedOnLedger ? `The test network's exchange has no test ${asset.code} to sell right now. Try an item in XLM.` : e.message);
+        }
+      },
       // A new account with free test money. Test network only.
       async testPerson(pair = S.Keypair.random()) {
         for (let i = 0; i < 4; i++) {

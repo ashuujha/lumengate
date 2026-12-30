@@ -42,6 +42,12 @@
       $("welcome").textContent = data.welcome[0];
       $("welcome").href = data.root + data.welcome[1];
     }
+    // With a goal that is not reached yet, the price to show is what each pays when it is.
+    const goalPrice = (item) => {
+      const t = item.offer.extra.terms, g = item.goal;
+      if (!g || item.offer.extra.buyers + 1 >= g) return "";
+      return `${money(Number(t.floor) + Math.ceil((Number(t.price) - Number(t.floor)) / g))} ${item.asset} each, for ${g}`;
+    };
     for (const item of data.items) {
       const { extra, amount } = item.offer;
       const n = extra.buyers;
@@ -49,7 +55,7 @@
         make("td", {}, make("strong", { textContent: item.title }), ...(item.wait ? [] : [make("span", { className: "soft small", textContent: " · no refund promised" })])),
         make("td", { className: "n", textContent: n ? `${n} ${innerWidth < 860 ? (n === 1 ? "buyer" : "buyers") : ""}` : innerWidth < 860 ? "No buyers yet" : "0" }),
         make("td", { className: "n", textContent: n ? `${innerWidth < 860 ? "each paid " : ""}${money(extra.each)}` : innerWidth < 860 ? "" : "–" }),
-        make("td", { className: "n now" }, make("strong", { textContent: `${money(amount)} ${item.asset}` })),
+        make("td", { className: "n now" }, make("strong", { textContent: goalPrice(item) || `${money(amount)} ${item.asset}` })),
         make("td", {}, make("a", { href: data.root + item.resource, textContent: "Open" }), document.createTextNode("\u2003"),
           make("a", { href: liveUrl(item.resource), textContent: "Live view" }))));
       $("contract").href = `${data.explorer}/contract/${item.offer.payTo}`;
@@ -65,7 +71,18 @@
   const offer = data.offer.accepts[0];
   const { terms, resource, assetCode, site } = offer.extra;
   const chain = L.connect({ rpc: data.rpc, passphrase: data.passphrase, contract: offer.payTo, friendbot: data.friendbot });
-  const playMoney = Boolean(data.friendbot) && !data.issuer; // free test money is XLM
+  const playMoney = Boolean(data.friendbot);
+  // An item in dollars: a test account buys test dollars with its test XLM first.
+  const dollars = offer.extra.issuer ? { code: assetCode, issuer: offer.extra.issuer } : null;
+  async function funded(pair, times = 2n) {
+    if (!dollars) return pair;
+    const need = BigInt(terms.price) * times;
+    if (await chain.balance(offer.asset, pair.publicKey()) < BigInt(terms.price)) {
+      await chain.testDollars(pair, dollars, need > 100000000n ? need : 100000000n);
+    }
+    return pair;
+  }
+  const newPerson = async (times) => funded(await chain.testPerson(), times);
   const each = (n) => Number(terms.floor) + Math.ceil((Number(terms.price) - Number(terms.floor)) / n);
   const fixed = terms.price === terms.floor;
   const goal = fixed ? 0 : Number(offer.extra.goal) || 0;
@@ -383,7 +400,7 @@
     const most = myPledge.most;
     for (let i = 1; i <= n && myPledge; i++) {
       say("more-status", `Test person ${i} of ${n} is joining…`);
-      const pair = await chain.testPerson();
+      const pair = await newPerson();
       await chain.join(terms, pair.publicKey(), most, L.signWith(pair));
       await refresh();
     }
@@ -392,7 +409,7 @@
   async function robots(n) {
     for (let i = 1; i <= n; i++) {
       say("more-status", n === 1 ? "A test buyer is paying…" : `Test buyer ${i} of ${n} is paying…`);
-      const pair = await chain.testPerson();
+      const pair = await newPerson();
       await chain.buy(terms, pair.publicKey(), L.signWith(pair));
       await refresh();
       await collectAs(pair);
@@ -411,7 +428,7 @@
     await tell("Three more.");
     await robots(3);
     say("more-status", "Now two people buy at the same moment…");
-    two.push(await chain.testPerson(), await chain.testPerson());
+    two.push(await newPerson(), await newPerson());
     await Promise.all(two.map((p) => chain.buy(terms, p.publicKey(), L.signWith(p))));
     await refresh();
     const n = count;
@@ -446,7 +463,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     $("all").onclick = () => busy("status", async () => {
       rows.forEach((r) => { r.what.textContent = r.how; r.badge.textContent = "Not run"; r.badge.className = "badge"; });
       say("status", "Making an honest buyer and a thief…");
-      const [a, b] = [await chain.testPerson(), await chain.testPerson()];
+      const [a, b] = [await newPerson(4n), await newPerson(4n)];
       honest = a.publicKey(); thief = b.publicKey();
       await chain.buy(t, honest, L.signWith(a));
       // Attack 5 needs an item that is sold and not delivered. Anybody can make one.
@@ -631,6 +648,10 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
       say("status", "Making you a test wallet with free test money…");
       pair = await chain.testPerson();
       keep(TEST_KEY, pair.secret());
+    }
+    if (dollars) {
+      say("status", `Getting you test ${assetCode} for your test XLM…`);
+      await funded(pair);
     }
     return { who: pair.publicKey(), sign: L.signWith(pair), signMessage: L.signMessageWith(pair) };
   }

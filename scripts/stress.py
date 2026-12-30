@@ -112,6 +112,27 @@ async def main(crowd: int) -> None:
         group_cost = {s["paid"] - s["back"] - s["owed"] for s in await chain.buyers(group_terms)}
         print(f"group: {len(joined) - sum(bad.values())} of 20 in {group_time:.0f}s", dict(bad), group_cost, "retries", dict(failures))
 
+        # Two people pay in dollars: Circle's test USDC, which they buy with test XLM on testnet's own exchange.
+        # The local network for tests has no ordinary assets, so this part runs on the real one only.
+        dollars = "not run on the local network"
+        if "127.0.0.1" not in chain.rpc and "localhost" not in chain.rpc:
+            from lumengate import USDC_TESTNET
+            usdc = Chain(USDC_TESTNET.contract(chain.passphrase), chain.passphrase, chain.rpc)
+            await chain.trust(seller, USDC_TESTNET)
+            payers = [await person() for _ in range(2)]
+            for p in payers:
+                await chain.test_dollars(p, USDC_TESTNET, to_stroops("10"))
+            in_dollars = [Buyer(p.secret, max_per_item="2", budget="2", asset=USDC_TESTNET, contract=chain.contract, rpc=chain.rpc,
+                                http=shop) for p in payers]
+            for b in in_dollars:
+                assert (await b.get("http://shop/report/in-dollars")).status_code == 200
+            await in_dollars[0].money_back()
+            held = [await usdc._ask("balance", [scval.to_address(p.public_key)]) for p in payers]
+            earned = await usdc._ask("balance", [scval.to_address(seller.public_key)])
+            print("dollars: buyers hold", [from_stroops(h) for h in held], "seller holds", from_stroops(earned))
+            assert held == [to_stroops("8.9")] * 2 and earned == to_stroops("2.2"), (held, earned)
+            dollars = "each paid 1.10 USDC, the seller got 2.20"
+
         # 4. A crowd at a seller who never delivers, refunded in batches.
         some = buyers[:min(20, crowd)]
         await asyncio.gather(*(b.get(LATE) for b in some), return_exceptions=True)
@@ -178,6 +199,7 @@ Run on {datetime.now(timezone.utc):%d %B %Y at %H:%M} UTC by [`scripts/stress.py
 | What each of them paid in the end | {from_stroops(fair)} XLM, exactly the same for everybody |
 | What the seller earned | {from_stroops(earned)} XLM, exactly 10 + {crowd - 1} x 1 |
 | Buyers still owed money afterwards, all collecting at once | {len(waiting)}, no failures |
+| Two people buy an item priced at 2 USDC (Circle's test USDC, bought with test XLM on testnet's exchange) | {dollars} |
 | 20 people who would each pay 1.50 at most join a group at the same moment | all bought together, for 1.45 each, in {group_time:.0f} s |
 | {trapped} buyers of something that never came | all refunded, in {batches} transactions |
 | 2,000 requests to the server at once: owners, strangers, nonsense, pages | {load:.1f} s, no crash, nobody got in without paying |

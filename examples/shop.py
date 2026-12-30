@@ -7,6 +7,7 @@ Set PAY_TO and KEEPER to use accounts of your own.
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import secrets
 import time
@@ -19,7 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse, Response
 from stellar_sdk import Keypair
 
-from lumengate import Lumengate
+from lumengate import USDC_TESTNET, Lumengate
 
 
 def play_key(what: str) -> Keypair:
@@ -48,7 +49,18 @@ gate = Lumengate(
 @asynccontextmanager
 async def start(app: FastAPI):
     await gate.wake_play_accounts()
+    await accept_dollars()
     yield
+
+
+async def accept_dollars() -> None:
+    """The play seller says once that it accepts USDC. A real seller does this in a wallet."""
+    if os.environ.get("PAY_TO"):
+        return
+    try:
+        await gate.chain.trust(play_key("seller"), USDC_TESTNET)
+    except Exception:  # a network without ordinary assets, such as the one for tests
+        logging.getLogger("lumengate").warning("the play seller could not accept USDC here")
 
 
 app = FastAPI(title="Lumengate demo shop", lifespan=start)
@@ -66,6 +78,14 @@ async def report(room: str = ""):
 @gate.share("0.5", floor="0.5", title="A checksum, at a fixed price")
 def checksum(text: str = "hello"):
     return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+@app.get("/report/in-dollars")
+@gate.share("2", floor="0.2", title="The same report, priced in dollars (test USDC)", asset=USDC_TESTNET)
+async def report_in_dollars():
+    """Priced in Circle's USDC on testnet. A test wallet buys its test dollars with test XLM first."""
+    await accept_dollars()
+    return json.loads((Path(__file__).parent / "report.json").read_text("utf-8"))
 
 
 NOTES = (Path(__file__).parent / "notes.txt").read_text()

@@ -10,8 +10,10 @@ from importlib import resources
 
 import httpx
 from stellar_sdk import Account, Address, Keypair, Network, TransactionBuilder, scval, xdr
+from stellar_sdk import Asset as StellarAsset
 
 from .errors import ChainDown, LedgerFailure, Refused
+from .money import Asset, from_stroops
 
 NETWORKS = {
     "testnet": {
@@ -259,8 +261,10 @@ class Chain:
         builder.set_soroban_data(data)
         envelope = builder.build()
         envelope.sign(who)
-        name = envelope.hash_hex()
+        return await self._submit(envelope)
 
+    async def _submit(self, envelope) -> str:
+        name = envelope.hash_hex()
         # Sending the same signed transaction twice is safe: it can only happen once.
         for attempt in range(5):
             sent = await self.call("sendTransaction", {"transaction": envelope.to_xdr()})
@@ -278,6 +282,37 @@ class Chain:
                               + (f" ({done['why']})" if "why" in done else ""))
             await asyncio.sleep(min(0.2 * (attempt + 1), 1))
         raise ChainDown(f"No word yet about transaction {name}. It may still go through.")
+
+    # Assets other than XLM. An ordinary account has to say that it accepts one before it can hold it.
+
+    async def trusts(self, address: str, asset: Asset) -> bool:
+        line = StellarAsset(asset.code, asset.issuer).to_trust_line_asset_xdr_object()
+        key = xdr.LedgerKey(xdr.LedgerEntryType.TRUSTLINE, trust_line=xdr.LedgerKeyTrustLine(
+            Keypair.from_public_key(address).xdr_account_id(), line))
+        return bool((await self.call("getLedgerEntries", {"keys": [key.to_xdr()]})).get("entries"))
+
+    async def trust(self, who: Keypair, asset: Asset) -> str | None:
+        """Lets an account be paid in an asset such as USDC. Does nothing when it already can."""
+        if not asset.issuer or await self.trusts(who.public_key, asset):
+            return None
+        source = Account(who.public_key, await self._sequence(who.public_key))
+        envelope = (TransactionBuilder(source, self.passphrase, base_fee=1_000)
+                    .append_change_trust_op(StellarAsset(asset.code, asset.issuer)).set_timeout(120).build())
+        envelope.sign(who)
+        return await self._submit(envelope)
+
+    async def test_dollars(self, who: Keypair, asset: Asset, stroops: int) -> str:
+        """Test network only: buys an asset with test XLM on the network's own exchange.
+        That is how a test account gets Circle's test USDC without a faucet."""
+        source = Account(who.public_key, await self._sequence(who.public_key))
+        wanted = StellarAsset(asset.code, asset.issuer)
+        envelope = (TransactionBuilder(source, self.passphrase, base_fee=1_000)
+                    .append_change_trust_op(wanted)
+                    .append_path_payment_strict_receive_op(who.public_key, StellarAsset.native(), from_stroops(stroops * 30),
+                                                           wanted, from_stroops(stroops), [])
+                    .set_timeout(120).build())
+        envelope.sign(who)
+        return await self._submit(envelope)
 
 
 def _with_room(text: str) -> xdr.SorobanTransactionData:
