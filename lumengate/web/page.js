@@ -30,7 +30,6 @@
         x.firstChild.style.height = `${(each(n) / x.dataset.paid) * 100}%`;
         x.querySelector("span").textContent = say(each(n));
       })));
-      $("x-n").textContent = n; $("x-each").textContent = say(each(n)); $("x-next").textContent = say(each(n + 1)); $("x-sum").textContent = 9 + n;
     };
     next(); next(); next();
     if (calm) { next(); next(); return; }
@@ -57,17 +56,6 @@
       if (!$("cheat").href) $("cheat").href = `${data.root}/lumengate/cheat?resource=${encodeURIComponent(item.resource)}`;
     }
     example();
-    const sums = () => {
-      const [p, n] = [Number($("price").value), Number($("n").value)];
-      $("floor").max = p;
-      const f = Number($("floor").value);
-      const say = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
-      $("o-price").textContent = p; $("o-floor").textContent = f; $("o-n").textContent = n;
-      $("earned").textContent = say(p + (n - 1) * f);
-      $("each").textContent = say(f + (p - f) / n);
-    };
-    ["price", "floor", "n"].forEach((id) => { $(id).oninput = sums; });
-    sums();
     return;
   }
 
