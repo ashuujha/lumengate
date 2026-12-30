@@ -1,0 +1,21 @@
+# Forty people at once, on Stellar's test network. Started by hand.
+name: stress
+on: {workflow_dispatch: }
+permissions: {contents: write}
+concurrency: testnet
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -e .
+      - run: python scripts/stress.py 40
+      - run: |
+          git config user.name "Ashutosh"
+          git config user.email "186135145+ashuujha@users.noreply.github.com"
+          cp docs/STRESS.md /tmp; git fetch origin main; git checkout --force -B written FETCH_HEAD
+          cp /tmp/STRESS.md docs/; git add docs/STRESS.md; git commit -m "What the stress test showed"; git push origin HEAD:main

@@ -441,3 +441,5 @@ fn keep(env: &Env, key: &Key) {
 
 #[cfg(test)]
 mod test;
+#[cfg(test)]
+mod stress;

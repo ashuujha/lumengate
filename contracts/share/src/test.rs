@@ -6,17 +6,17 @@ use soroban_sdk::{
 };
 use std::vec::Vec as List;
 
-const ONE: i128 = 10_000_000;
+pub const ONE: i128 = 10_000_000;
 
-struct World {
-    env: Env,
-    share: ShareClient<'static>,
-    money: token::Client<'static>,
-    mint: token::StellarAssetClient<'static>,
-    terms: Terms,
+pub struct World {
+    pub env: Env,
+    pub share: ShareClient<'static>,
+    pub money: token::Client<'static>,
+    pub mint: token::StellarAssetClient<'static>,
+    pub terms: Terms,
 }
 
-fn world(price: i128, floor: i128) -> World {
+pub fn world(price: i128, floor: i128) -> World {
     let env = Env::default();
     env.mock_all_auths();
     env.cost_estimate().budget().reset_unlimited();
@@ -42,7 +42,7 @@ fn world(price: i128, floor: i128) -> World {
     }
 }
 
-fn promised(price: i128, floor: i128) -> World {
+pub fn promised(price: i128, floor: i128) -> World {
     let mut w = world(price, floor);
     w.env.ledger().set_timestamp(1_000);
     w.terms.wait = 600;
@@ -50,25 +50,25 @@ fn promised(price: i128, floor: i128) -> World {
 }
 
 impl World {
-    fn at(&self, second: u64) {
+    pub fn at(&self, second: u64) {
         self.env.ledger().set_timestamp(second);
     }
-    fn print(&self) -> BytesN<32> {
+    pub fn print(&self) -> BytesN<32> {
         BytesN::from_array(&self.env, &[9; 32])
     }
-    fn person(&self) -> Address {
+    pub fn person(&self) -> Address {
         let a = Address::generate(&self.env);
         self.mint.mint(&a, &(1_000 * ONE));
         a
     }
-    fn spent(&self, a: &Address) -> i128 {
+    pub fn spent(&self, a: &Address) -> i128 {
         1_000 * ONE - self.money.balance(a)
     }
-    fn buy(&self, a: &Address, back: &[Address]) -> u32 {
+    pub fn buy(&self, a: &Address, back: &[Address]) -> u32 {
         let next = self.share.quote(&self.terms).next;
         self.share.buy(a, &self.terms, &next, &Vec::from_slice(&self.env, back))
     }
-    fn held(&self) -> i128 {
+    pub fn held(&self) -> i128 {
         self.money.balance(&self.share.address)
     }
     fn owed(&self) -> i128 {
@@ -220,9 +220,9 @@ fn everyone_can_be_listed() {
 }
 
 /// A small repeatable random source, so that a failure can be played again.
-struct Dice(u64);
+pub struct Dice(pub u64);
 impl Dice {
-    fn roll(&mut self, n: u64) -> u64 {
+    pub fn roll(&mut self, n: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
