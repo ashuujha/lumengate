@@ -5,11 +5,14 @@
 <title>Lumengate</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
 </head>
 <body>
-<main data-page="buy">
+<header class="banner">
+  <picture class="world"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
   <div class="top"><span class="soft" id="shop"></span><a id="live" href="#">Big screen</a></div>
   <h1 id="title"></h1>
   <p class="big" id="number"></p>
   <p class="say" id="say"></p>
+</header>
+<main data-page="buy">
   <button id="claim" class="quiet" hidden></button>
   <button id="invite" hidden></button>
   <section class="card" id="late" hidden><h2 id="late-title"></h2><p id="late-say"></p><button id="refund" hidden>Get my money back</button><p class="status" id="late-status" role="status"></p></section>
@@ -23,7 +26,7 @@
 
   <section class="card">
     <h2 id="chart-title"></h2>
-    <div id="chart"></div>
+    <div class="scene"><div id="chart"></div></div>
     <button id="more" class="quiet" hidden>Send in 3 test buyers</button>
     <p class="status" id="more-status" role="status" hidden></p>
   </section>

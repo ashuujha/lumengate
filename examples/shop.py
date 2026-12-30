@@ -28,7 +28,7 @@ def play_key(what: str) -> Keypair:
 gate = Lumengate(
     pay_to=os.environ.get("PAY_TO") or play_key("seller").public_key,
     keeper=os.environ.get("KEEPER") or play_key("keeper").secret,
-    name=os.environ.get("SHOP_NAME", "Lumengate demo shop"),
+    name=os.environ.get("SHOP_NAME", "Lumengate"),
     answers=os.environ.get("ANSWERS", ":memory:"),
     origin=os.environ.get("ORIGIN"),
     welcome=("See it work in one minute", "/new"),

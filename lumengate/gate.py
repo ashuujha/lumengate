@@ -29,6 +29,8 @@ FILES = {
     "stellar-base.min.js": "text/javascript", "freighter-api.min.js": "text/javascript",
     "lumengate.js": "text/javascript", "page.js": "text/javascript", "qr.js": "text/javascript",
     "style.css": "text/css",
+    **{f"{size}-{part}.webp": "image/webp" for size in ("wide", "tall") for part in ("back", "front")},
+    **{f"{font}.woff2": "font/woff2" for font in ("rozha", "mukta-400", "mukta-600")},
 }
 # x402 version 2 names for the three headers.
 OFFER, PROOF, RECEIPT = "PAYMENT-REQUIRED", "PAYMENT-SIGNATURE", "PAYMENT-RESPONSE"
@@ -361,7 +363,8 @@ class Lumengate:
     async def _file(self, name: str) -> Response:
         if name not in FILES:
             return Response(status_code=404)
-        return FileResponse(WEB / name, media_type=FILES[name], headers={"Cache-Control": "no-cache"})
+        return FileResponse(WEB / name, media_type=FILES[name], headers={
+            "Cache-Control": "public, max-age=86400" if name.endswith(("webp", "woff2")) else "no-cache"})
 
     @staticmethod
     def _find(app: FastAPI, resource: str) -> tuple[str, dict] | None:

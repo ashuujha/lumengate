@@ -1,7 +1,7 @@
 extern crate std;
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, IssuerFlags, Ledger as _, MockAuth, MockAuthInvoke},
+    testutils::{storage::{Instance as _, Persistent as _}, Address as _, IssuerFlags, Ledger as _, MockAuth, MockAuthInvoke},
     vec, IntoVal,
 };
 use std::vec::Vec as List;
@@ -172,6 +172,7 @@ fn what_is_refused() {
     let buy = |terms: &Terms, pay: i128| w.share.try_buy(&a, terms, &pay, &none).err().unwrap().unwrap();
     assert_eq!(buy(&w.terms, 10 * ONE - 1), Error::PaidTooLittle.into());
     assert_eq!(buy(&w.terms, -1), Error::PaidTooLittle.into());
+    assert_eq!(buy(&w.terms, i64::MAX as i128 + 1), Error::PaidTooLittle.into());
     for (price, floor) in [(0, 0), (-5, -5), (5, 6), (5, -1), (i128::MAX, 0)] {
         let t = Terms { price, floor, ..w.terms.clone() };
         assert_eq!(buy(&t, 5), Error::BadTerms.into());
@@ -411,4 +412,26 @@ fn two_items_never_touch_each_others_money() {
     assert_eq!((w.spent(&a), w.spent(&b), w.held()), (0, 10 * ONE, 10 * ONE));
     w.share.deliver(&other, &w.print());
     assert_eq!((w.held(), w.money.balance(&w.terms.seller)), (0, 10 * ONE));
+}
+
+#[test]
+fn a_purchase_keeps_everything_awake_for_sixty_days() {
+    let w = world(10 * ONE, 0);
+    w.env.ledger().set_max_entry_ttl(3_000_000);
+    let a = w.person();
+    w.buy(&a, &[]);
+    w.env.as_contract(&w.share.address, || {
+        let id = item_id(&w.env, &w.terms);
+        let store = w.env.storage().persistent();
+        assert_eq!(store.get_ttl(&Key::Item(id.clone())), LIVE);
+        assert_eq!(store.get_ttl(&Key::Seat(id, a.clone())), LIVE);
+        assert_eq!(w.env.storage().instance().get_ttl(), LIVE);
+    });
+    // Used again after 40 days, the item is good for another sixty.
+    w.env.ledger().set_sequence_number(w.env.ledger().sequence() + 40 * 17_280);
+    w.buy(&w.person(), &[]);
+    w.env.as_contract(&w.share.address, || {
+        assert_eq!(w.env.storage().persistent().get_ttl(&Key::Item(item_id(&w.env, &w.terms))), LIVE);
+        assert_eq!(w.env.storage().instance().get_ttl(), LIVE);
+    });
 }

@@ -1,13 +1,38 @@
 (() => {
   "use strict";
   const data = JSON.parse(document.getElementById("data").textContent);
-  const page = document.querySelector("main").dataset.page;
+  const page = document.querySelector("[data-page]").dataset.page;
   const $ = (id) => document.getElementById(id);
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const units = (n) => Number(n) / 1e7;
   const money = (n) => units(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const liveUrl = (resource) => `${data.root}/lumengate/live?resource=${encodeURIComponent(resource)}`;
+
+  // The lanterns over the lake: a small show of the rule, with the numbers of the text.
+  function floating() {
+    const columns = make("div", { className: "columns" });
+    $("float").append(columns);
+    const each = (n) => 1 + 9 / n;
+    let n = 0;
+    const next = () => {
+      if (document.hidden && n) return;
+      if (n === 7) { n = 0; columns.replaceChildren(); }
+      n += 1;
+      const c = make("div", { className: "col" }, make("span"));
+      c.style.height = `${each(Math.max(n - 1, 1)) * 10}%`;
+      columns.append(c);
+      requestAnimationFrame(() => requestAnimationFrame(() => [...columns.children].forEach((x) => {
+        x.style.height = `${each(n) * 10}%`;
+        x.firstChild.textContent = money(each(n) * 1e7);
+      })));
+    };
+    next();
+    if (calm) { next(); next(); next(); return; }
+    setInterval(next, 2300);
+    const front = document.querySelector(".hero .front");
+    addEventListener("scroll", () => { if (scrollY < 1200) front.style.transform = `translateY(${scrollY * -0.12}px)`; }, { passive: true });
+  }
 
   if (page === "shop") {
     $("shop").textContent = data.shop;
@@ -25,14 +50,16 @@
         make("div", { className: "links" }, make("a", { href: data.root + item.resource, textContent: "Open it" }),
           make("a", { href: liveUrl(item.resource), textContent: "Big screen" }))));
       $("contract").href = `${data.explorer}/contract/${item.offer.payTo}`;
+      if (!$("cheat").href) $("cheat").href = `${data.root}/lumengate/cheat?resource=${encodeURIComponent(item.resource)}`;
     }
+    floating();
     const sums = () => {
       const [p, n] = [Number($("price").value), Number($("n").value)];
       $("floor").max = p;
       const f = Number($("floor").value);
       const say = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
       $("o-price").textContent = p; $("o-floor").textContent = f; $("o-n").textContent = n;
-      $("earn").textContent = say(p + (n - 1) * f);
+      $("earned").textContent = say(p + (n - 1) * f);
       $("each").textContent = say(f + (p - f) / n);
     };
     ["price", "floor", "n"].forEach((id) => { $(id).oninput = sums; });

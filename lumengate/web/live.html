@@ -4,7 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lumengate live</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
 </head>
-<body class="dark">
+<body>
+<picture class="world" style="position:fixed"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
 <main class="live" data-page="live">
   <aside>
     <h1 id="title"></h1>
@@ -17,7 +18,7 @@
     <p class="soft" id="chart-title"></p>
     <p class="big" id="number"></p>
     <p class="say" id="say"></p>
-    <div id="chart" style="margin-top:22px"></div>
+    <div class="scene"><div id="chart"></div></div>
     <div class="pair" id="robots" hidden><button id="one">Send in a test buyer</button><button id="more" class="quiet">Send in 5</button><button id="story" class="quiet">Play the story</button></div>
     <p class="status" id="more-status" role="status"></p>
     <ul class="feed" id="feed"></ul>

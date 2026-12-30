@@ -5,10 +5,12 @@
 Put a price on a web route. The first buyer pays it in full. Everyone who comes later pays less, and most of what they pay goes
 back to the people before them, in the same transaction. After ten buyers, all ten have paid the same.
 
-Contract on Stellar testnet: [`CCXBHNNCBLMAPT474XSWTUCW5THRHYJDJNDKOTFAQVB6A4OJYSQRW64W`](https://stellar.expert/explorer/testnet/contract/CCXBHNNCBLMAPT474XSWTUCW5THRHYJDJNDKOTFAQVB6A4OJYSQRW64W) ·
+**[Open the live demo](https://lumengate.vercel.app)** · no wallet, free test money
+
+Contract on Stellar testnet: [`CC3YYEZ3RWYB2RKFJEHFOD526FI52VR2GHH2XB6HUPXWRGVMWL3HTK6U`](https://stellar.expert/explorer/testnet/contract/CC3YYEZ3RWYB2RKFJEHFOD526FI52VR2GHH2XB6HUPXWRGVMWL3HTK6U) ·
 [What happened on testnet, with every transaction](docs/TESTNET.md)
 
-![The big screen: a code to scan, and a coin on its way back to the first buyer](docs/big-screen.png)
+![Each buyer is a lantern. When a new one arrives, light flies back to the others and all of them sink to the same price](docs/big-screen.png)
 
 ```python
 from fastapi import FastAPI
@@ -39,11 +41,22 @@ An AI report or a dataset costs a lot to make once and nothing to copy. Today ev
 buys first is a fool for not waiting. Here, waiting saves nothing if others come: the first and the tenth end up with the same
 bill. The seller is paid in full by the first sale and earns a little on each later one.
 
-## Try it
+## Judge it in one minute
+
+Everything below is a real transaction on testnet.
+
+| Open | You see |
+|---|---|
+| [A fresh report](https://lumengate.vercel.app/new), then **Play the story** | Seven people buy it, two of them at the same moment. The first one falls from 10 to 2.29 |
+| Scan the code there with your phone and buy it | Then let somebody else buy, and your phone tells you what came back |
+| [A seller who never delivers](https://lumengate.vercel.app/never) | You pay 10. Nothing comes. After 45 seconds you take everything back |
+| [Try to cheat](https://lumengate.vercel.app/lumengate/cheat?resource=/report/paid-apis-on-stellar) | Eight attacks on the contract, and what stopped each one |
+
+## Try it on your computer
 
 ```bash
 pip install -e '.[dev]'
-PAY_TO=G... uvicorn examples.shop:app     # any testnet account
+uvicorn examples.shop:app
 ```
 
 Open http://localhost:8000. Press **Buy it with free test money**: no wallet is needed. Then press **Send in 3 test buyers** and
@@ -56,7 +69,10 @@ A script or an AI agent buys within limits that the seller cannot move:
 ```python
 buyer = Buyer(secret, max_per_item="10", budget="50")     # from lumengate.buyer
 answer = await buyer.get("https://shop.example/report")
+answer = await buyer.get_when(url, at_most="3", patience=3600)   # waits until the price has fallen
 ```
+
+Claude and other assistants can do the same through MCP: `LUMENGATE_SECRET=S... python -m lumengate.mcp`
 
 ## How it works
 
@@ -64,6 +80,10 @@ answer = await buyer.get("https://shop.example/report")
 2. The buyer calls `buy` on the contract. That one transaction pays the seller, takes a seat, and pays up to eight earlier buyers
    what they are owed. Whatever is left waits in the contract, and anybody can send it to its owner with `claim`.
 3. The buyer signs one sentence with the same account. The server asks the contract whether that account has a seat.
+
+**No answer, no money.** Give the shop a `keeper` key and the contract holds the seller's money until the shop has put the SHA-256 of
+the answer on the ledger. If that does not happen in time, anybody can start the refunds and every buyer gets back everything they
+are down. The keeper key can confirm a delivery and nothing else.
 
 **The contract is the database.** The server keeps no list of payments and no key. Lose its disk and every buyer still has what
 they bought.
@@ -77,7 +97,8 @@ What the tests check:
 - A seller who invents early buyers earns less, and a buyer who buys twice pays more
 - Two people who buy at the same moment both succeed, at the right prices
 - A closed account blocks nobody, and its money waits for it
-- A route that crashes costs the buyer nothing more
+- A route that crashes costs the buyer nothing more, and one that never answers costs nothing at all
+- Refunds and claims in any order never pay out more than came in
 - A signature for one site is useless on another
 - An agent never pays more than the contract asks, whatever the seller says
 
@@ -95,8 +116,8 @@ We looked on 30 December 2026. Paying early buyers back is an old idea: US paten
 
 ## What it does not do
 
-- **You pay before you see it.** The contract splits the money honestly, but it cannot make a seller deliver. After the first sale the
-  offer shows the fingerprint of the answer, so later buyers can check that they get the same copy.
+- **The contract knows that something was delivered, not that it is good.** A seller can deliver rubbish on time and be paid. The
+  fingerprint on the ledger is the same for everybody, so it can be proved what was sold.
 - **A buyer can still copy the answer to a friend**, as with anything digital.
 - If nobody else comes, the first buyer has paid the full price.
 - Ordinary x402 clients cannot pay the `equal-share` scheme. Use `lumengate.buyer` or the page.
@@ -109,13 +130,15 @@ We looked on 30 December 2026. Paying early buyers back is an old idea: US paten
 `devnet/` is a Stellar network in one process. It runs the compiled contract on Stellar's own engine, so the tests need no internet.
 
 ```bash
-cargo test                                            # 11 contract tests
+cargo test                                            # 19 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 12 tests of the shop, the buyer and the contract together
+pytest                                                # 17 tests of the shop, the buyer and the contract together
 ```
 
-It does not measure computing cost. That gap let one bug through, which the run on testnet found.
+GitHub also [checks](.github/workflows/verify.yml) that the contract on testnet is built from this code.
+
+The local network does not measure computing cost. That gap let one bug through, which the run on testnet found.
 
 ## Where it came from
 

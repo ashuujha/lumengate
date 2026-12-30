@@ -2,28 +2,56 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumengate</title><link rel="icon" href="data:,"><link rel="stylesheet" href="__WEB__/style.css">
+<title>Lumengate</title><meta name="description" content="The more people buy it, the less everyone paid. Paid web pages on Stellar where later buyers pay earlier ones back.">
+<link rel="icon" href="data:,"><link rel="preload" href="__WEB__/rozha.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="__WEB__/style.css">
 </head>
 <body>
-<main data-page="shop">
-  <p class="soft" id="shop"></p>
-  <h1 style="font-size:2.3rem;line-height:1.08;letter-spacing:-.035em;margin-top:6px">The more people buy it, the less everyone paid.</h1>
-  <p class="say">The first buyer pays the full price. Every later buyer pays less, and most of it goes back to the people who bought before.</p>
-  <a class="button" id="welcome" hidden></a>
-  <section class="card" id="items"></section>
-  <section class="card" id="calc">
-    <h2>What would yours earn?</h2>
-    <label>First price <output id="o-price"></output><input id="price" type="range" min="1" max="100" value="10"></label>
-    <label>You get from each later buyer <output id="o-floor"></output><input id="floor" type="range" min="0" max="20" step="0.5" value="1"></label>
-    <label>Buyers <output id="o-n"></output><input id="n" type="range" min="1" max="200" value="25"></label>
-    <div class="sums"><p>You earn<strong id="earn"></strong></p><p>Each buyer has paid<strong id="each"></strong></p></div>
+<header class="hero">
+  <picture class="world"><source media="(orientation:portrait)" srcset="__WEB__/tall-back.webp"><img src="__WEB__/wide-back.webp" alt=""></picture>
+  <nav><a class="name" href="#">Lumengate</a><a class="far" href="#how">How it works</a><a class="far" href="#earn">Sell something</a><a class="far" href="#safe">Is it safe?</a><a class="go" href="#shop-front">Shop</a></nav>
+  <h1 id="shop"></h1>
+  <p class="line"><b>The more people buy it, the less everyone paid.</b> Every new buyer pays the earlier ones back.</p>
+  <div class="acts"><a class="button" id="welcome" hidden></a><a class="button quiet" href="#how">How it works</a></div>
+  <div id="float" aria-hidden="true"></div>
+  <picture class="world front"><source media="(orientation:portrait)" srcset="__WEB__/tall-front.webp"><img src="__WEB__/wide-front.webp" alt=""></picture>
+</header>
+<main data-page="shop" style="max-width:none;padding:0">
+  <section class="wide" id="how">
+    <h2 class="head">Everyone ends up at the same level</h2>
+    <p style="max-width:58ch">A report costs a lot to make once and nothing to copy. So why should the tenth buyer pay the full price again, or the first one pay for everybody?</p>
+    <div class="steps">
+      <p><strong>10</strong>The first buyer pays the full price. The seller is paid.</p>
+      <p><strong>5.5</strong>The second pays 5.5. Of that, 4.5 goes back to the first, in the same transaction. Now both have paid 5.5.</p>
+      <p><strong>1.9</strong>After ten buyers, all ten have paid 1.9. The seller earned 1 more from each of them.</p>
+    </div>
   </section>
-  <pre class="card code"><code>@app.get("/report")
+  <section class="wide" id="shop-front">
+    <h2 class="head">On the shelf</h2>
+    <div class="card" id="items"></div>
+  </section>
+  <section class="wide two" id="earn">
+    <div>
+      <h2 class="head">Sell something of yours</h2>
+      <p>One line on a route that you already have. Buyers get the payment page, people and AI agents alike.</p>
+      <pre class="card code"><code>@app.get("/report")
 @gate.share("10", floor="1")
 async def report():
     return my_expensive_answer()</code></pre>
-  <p class="soft" style="margin-top:18px;font-size:.92rem">The money is split by a contract on Stellar that has no owner. <a id="contract" target="_blank" rel="noopener">See the contract</a></p>
+    </div>
+    <div class="card" id="calc" style="margin-top:0">
+      <label>First price <output id="o-price"></output><input id="price" type="range" min="1" max="100" value="10"></label>
+      <label>You get from each later buyer <output id="o-floor"></output><input id="floor" type="range" min="0" max="20" step="0.5" value="1"></label>
+      <label>Buyers <output id="o-n"></output><input id="n" type="range" min="1" max="200" value="25"></label>
+      <div class="sums"><p>You earn<strong id="earned"></strong></p><p>Each buyer has paid<strong id="each"></strong></p></div>
+    </div>
+  </section>
+  <div class="dark-band" id="safe"><section class="wide">
+    <h2 class="head">No answer, no money</h2>
+    <p style="max-width:60ch">A contract on Stellar holds the seller's money until the answer is there. If it does not come in time, every buyer gets everything back. The contract has no owner, so nobody can change the deal, and we cannot either.</p>
+    <a class="button" id="cheat">Try to cheat it</a><a class="button" id="contract" target="_blank" rel="noopener">See the contract</a>
+  </section></div>
 </main>
+<footer>Test network, play money. Nobody outside has checked this code yet.</footer>
 <script id="data" type="application/json">__DATA__</script>
 <script src="__WEB__/page.js"></script>
 </body>

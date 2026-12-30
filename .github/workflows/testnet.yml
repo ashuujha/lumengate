@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["contracts/**", "scripts/testnet.py", ".github/workflows/testnet.yml"]
+    paths: ["contracts/share/src/lib.rs", "scripts/testnet.py", ".github/workflows/testnet.yml"]
 permissions:
   contents: write
 concurrency: testnet
