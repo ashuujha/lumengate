@@ -10,6 +10,10 @@
 //!
 //! The seller receives `price` from the first sale and `floor` from every later one.
 //!
+//! If the terms name a waiting time, the seller's money stays here until the
+//! seller's server has put the fingerprint of the answer on the ledger. When that
+//! does not happen in time, everybody gets everything back.
+//!
 //! There is no owner, no admin, no upgrade and no registration. An item *is* its
 //! terms: change the price and it is a different item, so nobody can change the
 //! deal for people who already paid.
@@ -23,6 +27,9 @@ use soroban_sdk::{
 /// Keeps every sum far away from the limits of i128.
 const MAX_PRICE: i128 = i64::MAX as i128;
 const MAX_PAGE: u32 = 40;
+/// How long an entry stays live after somebody used it, about 60 days. An entry that
+/// sleeps longer is archived, not lost: the next transaction that needs it wakes it up.
+const LIVE: u32 = 60 * 17_280;
 
 #[contracterror]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,6 +43,12 @@ pub enum Error {
     PaidTooLittle = 3,
     /// This account has not bought this item.
     NotABuyer = 4,
+    /// The seller did not deliver in time. Now there are only refunds.
+    TooLate = 5,
+    /// There is still time to deliver, or it was delivered, or no time was agreed.
+    NoRefund = 6,
+    /// Nothing was sold yet, or it was delivered already, or no time was agreed.
+    NothingToDeliver = 7,
 }
 
 /// What is sold, by whom, for how much. Its hash is the item's name.
@@ -51,6 +64,11 @@ pub struct Terms {
     pub floor: i128,
     /// SHA-256 of the seller's name for the thing, such as a site and a URL.
     pub resource: BytesN<32>,
+    /// The key that confirms delivery. It can do nothing else, and never gets money.
+    pub keeper: Address,
+    /// How many seconds the seller has to deliver, counted from the first sale.
+    /// Zero: the seller is paid at once and nothing is promised.
+    pub wait: u32,
 }
 
 #[contracttype]
@@ -58,6 +76,21 @@ pub struct Terms {
 struct Item {
     buyers: u32,
     last: Address,
+    since: u64,
+    /// SHA-256 of what was delivered.
+    print: Option<BytesN<32>>,
+}
+
+impl Item {
+    fn held(&self, terms: &Terms) -> bool {
+        terms.wait > 0 && self.print.is_none()
+    }
+    fn until(&self, terms: &Terms) -> u64 {
+        self.since + terms.wait as u64
+    }
+    fn late(&self, env: &Env, terms: &Terms) -> bool {
+        self.held(terms) && env.ledger().timestamp() > self.until(terms)
+    }
 }
 
 #[contracttype]
@@ -76,6 +109,8 @@ struct Seat {
 enum Key {
     Item(BytesN<32>),
     Seat(BytesN<32>, Address),
+    /// A refund that the token would not send. `collect` tries again.
+    Debt(Address, Address),
 }
 
 #[contracttype]
@@ -86,6 +121,10 @@ pub struct Quote {
     pub next: i128,
     /// What every buyer so far has paid in the end. Zero when there are none.
     pub each: i128,
+    /// The seller's money is being held until this moment. Zero when it is not.
+    pub until: u64,
+    /// SHA-256 of the delivered answer, the same for every buyer.
+    pub print: Option<BytesN<32>>,
 }
 
 #[contracttype]
@@ -119,6 +158,23 @@ pub struct PaidBack {
     pub amount: i128,
 }
 
+#[contractevent]
+pub struct Delivered {
+    #[topic]
+    pub item: BytesN<32>,
+    pub print: BytesN<32>,
+    pub paid: i128,
+}
+
+#[contractevent]
+pub struct Refunded {
+    #[topic]
+    pub item: BytesN<32>,
+    #[topic]
+    pub buyer: Address,
+    pub amount: i128,
+}
+
 #[contract]
 pub struct Share;
 
@@ -143,6 +199,9 @@ impl Share {
             panic_with_error!(&env, Error::AlreadyBought);
         }
         let item: Option<Item> = store.get(&Key::Item(id.clone()));
+        if item.as_ref().is_some_and(|i| i.late(&env, &terms)) {
+            panic_with_error!(&env, Error::TooLate);
+        }
         let number = item.as_ref().map_or(0, |i| i.buyers) + 1;
         let cost = each(&terms, number);
         if pay < cost || pay > MAX_PRICE {
@@ -150,18 +209,24 @@ impl Share {
         }
 
         // Written down before any money moves.
-        let seat = Seat { number, paid: pay, back: 0, before: item.map(|i| i.last) };
+        let seat = Seat { number, paid: pay, back: 0, before: item.as_ref().map(|i| i.last.clone()) };
+        let item = Item {
+            buyers: number,
+            last: buyer.clone(),
+            since: item.as_ref().map_or(env.ledger().timestamp(), |i| i.since),
+            print: item.and_then(|i| i.print),
+        };
         store.set(&seat_key, &seat);
-        store.set(&Key::Item(id.clone()), &Item { buyers: number, last: buyer.clone() });
+        store.set(&Key::Item(id.clone()), &item);
         keep(&env, &seat_key);
         keep(&env, &Key::Item(id.clone()));
-        env.storage().instance().extend_ttl(env.storage().max_ttl() / 2, env.storage().max_ttl());
+        env.storage().instance().extend_ttl(LIVE / 2, LIVE.min(env.storage().max_ttl()));
 
         let here = env.current_contract_address();
         let money = token::Client::new(&env, &terms.token);
         money.transfer(&buyer, &here, &pay);
         let sellers = if number == 1 { terms.price } else { terms.floor };
-        if sellers > 0 {
+        if sellers > 0 && !item.held(&terms) {
             money.transfer(&here, &terms.seller, &sellers);
         }
         Bought { item: id.clone(), buyer: buyer.clone(), number, each: cost }.publish(&env);
@@ -185,12 +250,88 @@ impl Share {
         settle(&env, &id, &terms, item.buyers, &buyer)
     }
 
+    /// The seller's server says: here it is, and this is its fingerprint. That
+    /// releases the seller's money from every sale so far. Returns the amount.
+    pub fn deliver(env: Env, terms: Terms, print: BytesN<32>) -> i128 {
+        terms.keeper.require_auth();
+        let id = item_id(&env, &terms);
+        let key = Key::Item(id.clone());
+        let store = env.storage().persistent();
+        let mut item = match store.get::<_, Item>(&key) {
+            Some(item) if item.held(&terms) => item,
+            _ => panic_with_error!(&env, Error::NothingToDeliver),
+        };
+        if item.late(&env, &terms) {
+            panic_with_error!(&env, Error::TooLate);
+        }
+        item.print = Some(print.clone());
+        store.set(&key, &item);
+        keep(&env, &key);
+        let paid = terms.price + (item.buyers as i128 - 1) * terms.floor;
+        let here = env.current_contract_address();
+        token::Client::new(&env, &terms.token).transfer(&here, &terms.seller, &paid);
+        Delivered { item: id, print, paid }.publish(&env);
+        paid
+    }
+
+    /// The seller did not deliver in time: send everybody everything they are down.
+    /// Anyone may call it. `most` limits how many are paid in one transaction, newest
+    /// first. Returns how many are left. After the last one the item is as new.
+    pub fn refund(env: Env, terms: Terms, most: u32) -> u32 {
+        let id = item_id(&env, &terms);
+        let key = Key::Item(id.clone());
+        let store = env.storage().persistent();
+        let mut item = match store.get::<_, Item>(&key) {
+            Some(item) if item.late(&env, &terms) => item,
+            _ => panic_with_error!(&env, Error::NoRefund),
+        };
+        for _ in 0..most {
+            let buyer = item.last.clone();
+            let seat_key = Key::Seat(id.clone(), buyer.clone());
+            let seat: Seat = store.get(&seat_key).unwrap();
+            store.remove(&seat_key);
+            item.buyers -= 1;
+            match seat.before {
+                Some(before) => {
+                    item.last = before;
+                    store.set(&key, &item);
+                }
+                None => store.remove(&key),
+            }
+            let amount = seat.paid - seat.back;
+            if !send(&env, &terms.token, &buyer, amount) {
+                let debt = Key::Debt(terms.token.clone(), buyer.clone());
+                store.set(&debt, &(store.get(&debt).unwrap_or(0i128) + amount));
+                keep(&env, &debt);
+            }
+            Refunded { item: id.clone(), buyer, amount }.publish(&env);
+            if item.buyers == 0 {
+                break;
+            }
+        }
+        item.buyers
+    }
+
+    /// Sends a refund that could not be sent before. Anyone may call it.
+    pub fn collect(env: Env, token: Address, buyer: Address) -> i128 {
+        let key = Key::Debt(token.clone(), buyer.clone());
+        let store = env.storage().persistent();
+        let amount: i128 = store.get(&key).unwrap_or(0);
+        if amount > 0 {
+            store.remove(&key);
+            token::Client::new(&env, &token).transfer(&env.current_contract_address(), &buyer, &amount);
+        }
+        amount
+    }
+
     pub fn quote(env: Env, terms: Terms) -> Quote {
         check(&env, &terms);
         let id = item_id(&env, &terms);
         let item: Option<Item> = env.storage().persistent().get(&Key::Item(id));
-        let buyers = item.map_or(0, |i| i.buyers);
+        let buyers = item.as_ref().map_or(0, |i| i.buyers);
         Quote {
+            until: item.as_ref().filter(|i| i.held(&terms)).map_or(0, |i| i.until(&terms)),
+            print: item.and_then(|i| i.print),
             buyers,
             next: each(&terms, buyers + 1),
             each: if buyers == 0 { 0 } else { each(&terms, buyers) },
@@ -265,18 +406,19 @@ fn settle(env: &Env, id: &BytesN<32>, terms: &Terms, buyers: u32, buyer: &Addres
         return 0;
     }
     store.set(&key, &Seat { back: seat.back + amount, ..seat.clone() });
-    let sent = token::Client::new(env, &terms.token).try_transfer(
-        &env.current_contract_address(),
-        buyer,
-        &amount,
-    );
-    if !matches!(sent, Ok(Ok(()))) {
+    if !send(env, &terms.token, buyer, amount) {
         store.set(&key, &seat);
         return 0;
     }
     keep(env, &key);
     PaidBack { item: id.clone(), buyer: buyer.clone(), amount }.publish(env);
     amount
+}
+
+/// False when the token refuses. Then no money has moved.
+fn send(env: &Env, token: &Address, to: &Address, amount: i128) -> bool {
+    let sent = token::Client::new(env, token).try_transfer(&env.current_contract_address(), to, &amount);
+    matches!(sent, Ok(Ok(())))
 }
 
 fn check(env: &Env, terms: &Terms) {
@@ -294,8 +436,7 @@ fn item_id(env: &Env, terms: &Terms) -> BytesN<32> {
 }
 
 fn keep(env: &Env, key: &Key) {
-    let most = env.storage().max_ttl();
-    env.storage().persistent().extend_ttl(key, most / 2, most);
+    env.storage().persistent().extend_ttl(key, LIVE / 2, LIVE.min(env.storage().max_ttl()));
 }
 
 #[cfg(test)]

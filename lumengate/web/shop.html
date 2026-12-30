@@ -9,7 +9,19 @@
   <p class="soft" id="shop"></p>
   <h1 style="font-size:2.3rem;line-height:1.08;letter-spacing:-.035em;margin-top:6px">The more people buy it, the less everyone paid.</h1>
   <p class="say">The first buyer pays the full price. Every later buyer pays less, and most of it goes back to the people who bought before.</p>
+  <a class="button" id="welcome" hidden></a>
   <section class="card" id="items"></section>
+  <section class="card" id="calc">
+    <h2>What would yours earn?</h2>
+    <label>First price <output id="o-price"></output><input id="price" type="range" min="1" max="100" value="10"></label>
+    <label>You get from each later buyer <output id="o-floor"></output><input id="floor" type="range" min="0" max="20" step="0.5" value="1"></label>
+    <label>Buyers <output id="o-n"></output><input id="n" type="range" min="1" max="200" value="25"></label>
+    <div class="sums"><p>You earn<strong id="earn"></strong></p><p>Each buyer has paid<strong id="each"></strong></p></div>
+  </section>
+  <pre class="card code"><code>@app.get("/report")
+@gate.share("10", floor="1")
+async def report():
+    return my_expensive_answer()</code></pre>
   <p class="soft" style="margin-top:18px;font-size:.92rem">The money is split by a contract on Stellar that has no owner. <a id="contract" target="_blank" rel="noopener">See the contract</a></p>
 </main>
 <script id="data" type="application/json">__DATA__</script>

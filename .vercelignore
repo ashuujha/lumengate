@@ -1,0 +1,7 @@
+devnet
+contracts
+tests
+target
+docs
+.github
+Cargo.*

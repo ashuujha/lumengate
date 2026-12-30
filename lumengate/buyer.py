@@ -68,12 +68,47 @@ class Buyer:
             await self._pay(response.json())
             for _ in range(10):
                 response = await self.http.get(target, headers=headers)
-                if response.status_code not in (402, 503):
+                if response.status_code != 402 and "Retry-After" not in response.headers:
                     return response
                 await asyncio.sleep(1)
             return response
 
-    async def _pay(self, offer: dict) -> None:
+    async def get_when(self, url: str, at_most: str, *, patience: float, every: float = 10) -> httpx.Response:
+        """Buys as soon as the price has fallen to `at_most`. Gives up after `patience` seconds.
+
+        Early buyers lose nothing by going first if others follow, so this is for buyers
+        who would rather not have it than pay more.
+        """
+        limit, wanted = self.max_per_item, to_stroops(at_most)
+        if wanted > limit:
+            raise OverBudget("that is over the limit for one item")
+        end = asyncio.get_running_loop().time() + patience
+        while True:
+            try:
+                self.max_per_item = wanted
+                return await self.get(url)
+            except OverBudget:
+                if self.spent + wanted > self.budget or asyncio.get_running_loop().time() + every > end:
+                    raise
+            finally:
+                self.max_per_item = limit
+            await asyncio.sleep(every)
+
+    async def look(self, url: str) -> dict:
+        """What it costs now, how many have it, and what the seller promises. Buys nothing."""
+        response = await self.http.get(url)
+        if response.status_code != 402:
+            return {"url": url, "for_sale": False, "status": response.status_code}
+        terms = self._terms(response.json())
+        quote = await self.chain.quote(terms)
+        return {
+            "url": url, "for_sale": True, "price_now": from_stroops(quote["next"]),
+            "first_price": from_stroops(terms.price), "never_below": from_stroops(terms.floor),
+            "buyers": quote["buyers"], "refund_if_not_delivered_in_seconds": terms.wait or None,
+            "sha256": quote["print"].hex() if quote["print"] else None,
+        }
+
+    def _terms(self, offer: dict) -> Terms:
         want = next((a for a in offer.get("accepts", []) if a.get("scheme") == "equal-share"), None)
         if want is None:
             raise BadOffer("the seller offers no equal-share price")
@@ -82,6 +117,10 @@ class Buyer:
             raise BadOffer("the seller uses another network or another contract")
         if terms.token != self.token:
             raise BadOffer("the seller wants another asset")
+        return terms
+
+    async def _pay(self, offer: dict) -> None:
+        terms = self._terms(offer)
         # The price comes from the contract. What the seller says it is does not matter.
         price = (await self.chain.quote(terms))["next"]
         if price > self.max_per_item:

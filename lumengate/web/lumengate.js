@@ -9,6 +9,9 @@ window.Lumengate = (() => {
     2: "This account has bought this already.",
     3: "The payment was less than the price.",
     4: "This account has not bought this.",
+    5: "The seller did not deliver in time. Now there are only refunds.",
+    6: "There is nothing to refund: it was delivered, or there is still time.",
+    7: "There is nothing to deliver.",
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -23,6 +26,7 @@ window.Lumengate = (() => {
     const termsVal = (t) => struct({
       seller: address(t.seller), token: address(t.token), price: i128(t.price), floor: i128(t.floor),
       resource: S.xdr.ScVal.scvBytes(Uint8Array.from(t.resource.match(/../g), (x) => parseInt(x, 16))),
+      keeper: address(t.keeper), wait: S.nativeToScVal(t.wait, { type: "u32" }),
     });
 
     async function call(method, params) {
@@ -64,7 +68,7 @@ window.Lumengate = (() => {
         const first = String(sim.error).split("\n")[0];
         const known = Object.keys(REASONS).find((n) => first.includes(`Error(Contract, #${n})`));
         const poor = /balance is not sufficient|Error\(Contract, #10\)/.test(sim.error);
-        throw new Error(known ? REASONS[known] : poor ? "This account does not have enough money." : "The contract refused this.");
+        throw Object.assign(new Error(known ? REASONS[known] : poor ? "This account does not have enough money." : "The contract refused this."), { contract: Boolean(known) });
       }
       return sim;
     }
@@ -88,7 +92,7 @@ window.Lumengate = (() => {
       for (let i = 0; i < 60; i++) {
         const r = await call("getTransaction", { hash });
         if (r.status === "SUCCESS") return hash;
-        if (r.status === "FAILED") throw new Error("The payment failed on the ledger. Nothing was paid except the network fee.");
+        if (r.status === "FAILED") throw Object.assign(new Error("The transaction failed on the ledger. Nothing was paid except the network fee."), { failedOnLedger: true, hash });
         await sleep(Math.min(300 * (i + 1), 1200));
       }
       throw new Error("The payment is taking long. It may still go through: open this page again in a minute.");
@@ -102,8 +106,23 @@ window.Lumengate = (() => {
       async buy(t, who, sign) {
         const [quote, list] = await Promise.all([api.quote(t), api.buyers(t)]);
         const most = [...list].sort((a, b) => Number((b.paid - b.back) - (a.paid - a.back))).slice(0, 8).map((b) => address(b.buyer));
-        const args = (names) => [address(who), termsVal(t), i128(quote.next), S.xdr.ScVal.scvVec(names)];
-        return send(who, "buy", args(most), sign);
+        const args = [address(who), termsVal(t), i128(quote.next), S.xdr.ScVal.scvVec(most)];
+        try { return await send(who, "buy", args, sign); } catch (e) {
+          // The item changed in that very second, for example because it was delivered.
+          if (!e.failedOnLedger) throw e;
+          return send(who, "buy", args, sign);
+        }
+      },
+      refund: (t, who, sign) => send(who, "refund", [termsVal(t), S.nativeToScVal(8, { type: "u32" })], sign),
+      // An attack. Returns what stopped it. If the simulation lets it through because it
+      // does not check signatures, the attack is really sent, and the ledger decides.
+      async attack(fn, args, who, sign) {
+        const v = { terms: termsVal, address, i128, bytes: (h) => S.xdr.ScVal.scvBytes(Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16))),
+          none: () => S.xdr.ScVal.scvVec([]), u32: (n) => S.nativeToScVal(n, { type: "u32" }) };
+        try {
+          const hash = await send(who, fn, args(v), sign);
+          return { stopped: false, hash };
+        } catch (e) { return { stopped: true, why: e.failedOnLedger ? "The signature is missing. Stellar threw the transaction out." : e.message, hash: e.hash, sure: Boolean(e.failedOnLedger || e.contract) }; }
       },
       claim: (t, buyer, who, sign) => send(who, "claim", [termsVal(t), address(buyer)], sign),
       // A new account with free test money. Test network only.

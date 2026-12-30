@@ -10,7 +10,7 @@ from importlib import resources
 import httpx
 from stellar_sdk import Account, Address, Keypair, Network, TransactionBuilder, scval, xdr
 
-from .errors import ChainDown, Refused
+from .errors import ChainDown, LedgerFailure, Refused
 
 NETWORKS = {
     "testnet": {
@@ -34,6 +34,9 @@ REASONS = {
     2: "This account has bought this already.",
     3: "The payment was less than the price.",
     4: "This account has not bought this.",
+    5: "The seller did not deliver in time. Now there are only refunds.",
+    6: "There is nothing to refund: it was delivered, or there is still time.",
+    7: "There is nothing to deliver: it was delivered already, or nobody has bought it.",
 }
 
 
@@ -51,6 +54,8 @@ class Terms:
     price: int
     floor: int
     resource: bytes
+    keeper: str   # the key that confirms delivery
+    wait: int     # seconds the seller has to deliver. 0: paid at once, nothing promised
 
     @staticmethod
     def name(site: str, resource: str) -> bytes:
@@ -63,16 +68,19 @@ class Terms:
             "price": scval.to_int128(self.price),
             "floor": scval.to_int128(self.floor),
             "resource": scval.to_bytes(self.resource),
+            "keeper": scval.to_address(self.keeper),
+            "wait": scval.to_uint32(self.wait),
         })
 
     def as_json(self) -> dict:
         return {"seller": self.seller, "token": self.token, "price": str(self.price),
-                "floor": str(self.floor), "resource": self.resource.hex()}
+                "floor": str(self.floor), "resource": self.resource.hex(),
+                "keeper": self.keeper, "wait": self.wait}
 
     @classmethod
     def from_json(cls, d: dict) -> "Terms":
         return cls(str(d["seller"]), str(d["token"]), int(d["price"]), int(d["floor"]),
-                   bytes.fromhex(d["resource"]))
+                   bytes.fromhex(d["resource"]), str(d["keeper"]), int(d["wait"]))
 
 
 def _plain(value):
@@ -123,7 +131,23 @@ class Chain:
         """Buys, and pays the named earlier buyers in the same transaction. Returns its hash."""
         names = scval.to_vec([scval.to_address(a) for a in pay_back])
         args = [scval.to_address(who.public_key), terms.scval(), scval.to_int128(pay), names]
-        return await self._send(who, "buy", args)
+        for attempt in range(3):
+            try:
+                return await self._send(who, "buy", args)
+            except LedgerFailure:
+                # The item changed between simulation and payment, for example because
+                # it was delivered in that second. Nothing was paid, so look again.
+                if attempt == 2:
+                    raise
+        raise AssertionError
+
+    async def deliver(self, keeper: Keypair, terms: Terms, print_: bytes) -> str:
+        """Puts the fingerprint of the answer on the ledger, which releases the seller's money."""
+        return await self._send(keeper, "deliver", [terms.scval(), scval.to_bytes(print_)])
+
+    async def refund(self, payer: Keypair, terms: Terms, most: int = 8) -> str:
+        """When the seller was too late: everybody gets everything back. Anybody can start it."""
+        return await self._send(payer, "refund", [terms.scval(), scval.to_uint32(most)])
 
     async def claim(self, payer: Keypair, terms: Terms, buyer: str) -> str:
         """Sends a buyer what they are owed. Anybody can do this for anybody."""
@@ -161,6 +185,12 @@ class Chain:
         result = await self._simulate(nobody, function, args)
         return _plain(scval.to_native(result["results"][0]["xdr"]))
 
+    async def exists(self, address: str) -> bool:
+        try:
+            return bool(await self._sequence(address))
+        except Refused:
+            return False
+
     async def _sequence(self, address: str) -> int:
         key = xdr.LedgerKey(
             xdr.LedgerEntryType.ACCOUNT,
@@ -197,7 +227,7 @@ class Chain:
             if done["status"] == "SUCCESS":
                 return name
             if done["status"] == "FAILED":
-                raise Refused("The transaction failed on the ledger. Nothing was paid except the network fee."
+                raise LedgerFailure("The transaction failed on the ledger. Nothing was paid except the network fee."
                               + (f" ({done['why']})" if "why" in done else ""))
             await asyncio.sleep(min(0.2 * (attempt + 1), 1))
         raise ChainDown(f"No word yet about transaction {name}. It may still go through.")

@@ -51,7 +51,7 @@ async def main() -> None:
         async def balance(address: str) -> int:
             return await token._ask("balance", [scval.to_address(address)])
 
-        contract, terms = gate.chain.contract, gate.terms("/report/paid-apis-on-stellar", to_stroops("10"), to_stroops("1"))
+        contract, terms = gate.chain.contract, gate.terms("/report/paid-apis-on-stellar", to_stroops("10"), to_stroops("1"), 600)
         sales: list[str] = []
         real_buy = Chain.buy
 
@@ -59,6 +59,7 @@ async def main() -> None:
             sales.append(await real_buy(self, *args))
             return sales[-1]
         Chain.buy = noted
+        await gate.wake_play_accounts()
         begin = await balance(seller.public_key)
 
         def buyer(pair: Keypair, limit: str = "10") -> Buyer:
@@ -105,11 +106,45 @@ async def main() -> None:
         except OverBudget as exc:
             refused.append(f"- An agent with a limit of 1 XLM: *{exc}*. It refuses by itself, before paying")
 
+        # A seller who takes the money and has nothing to give.
+        start, c1, c2 = time.time(), await person(), await person()
+        broken = [buyer(c1), buyer(c2)]
+        before = [await balance(b.keypair.public_key) for b in broken]
+        for b in broken:
+            assert (await b.get("http://shop/never")).status_code == 500
+        late = broken[0].bought[0]
+        try:
+            await gate.chain.refund(c1, late)
+            raise SystemExit("a refund before the time was over")
+        except Refused as exc:
+            refused.append(f"- A refund while the seller still has time: *{exc}*")
+        while True:  # the ledger's clock decides, not ours
+            await asyncio.sleep(6)
+            try:
+                back = await gate.chain.refund(c1, late)
+                break
+            except Refused:
+                if time.time() - start > 300:
+                    raise
+        after = [await balance(b.keypair.public_key) for b in broken]
+        fees = [from_stroops(x - y) for x, y in zip(before, after)]
+        assert all(x - y < to_stroops("3") for x, y in zip(before, after)), fees
+        assert not await gate.chain.buyers(late)
+        print("the seller who never delivers: everybody refunded, network fees", fees)
+
+        # What the network itself charges for one purchase.
+        payer = await person()
+        had = await balance(payer.public_key)
+        price_now = (await gate.chain.quote(terms))["next"]
+        one = buyer(payer)
+        await one.get(REPORT)
+        fee = from_stroops(had - await balance(payer.public_key) - price_now)
+
         seats = list(reversed(await gate.chain.buyers(terms)))
         costs = {from_stroops(s["paid"] - s["back"] - s["owed"]) for s in seats}
         assert len(costs) == 1 and all(s["owed"] == 0 for s in seats), seats
         earned = await balance(seller.public_key) - begin
-        assert earned == to_stroops("16"), earned
+        assert earned == to_stroops("17"), earned
         final = "\n".join(
             f"| {s['number']} | {link('account', s['buyer'])} | {from_stroops(s['paid'])} | {from_stroops(s['back'])} "
             f"| **{from_stroops(s['paid'] - s['back'])}** |" for s in seats)
@@ -137,6 +172,14 @@ Then two people bought at the same moment, both having seen {from_stroops(price)
 {final}
 
 The seller earned {from_stroops(earned)} XLM: 10 from the first sale and 1 from each of the other {len(seats) - 1}.
+
+The network charged the last buyer {fee} XLM for the transaction.
+
+## A seller who never delivers
+
+Two people paid for `/never`, 10 and 5.5 XLM. The contract kept the seller's money, because no answer came within 45 seconds. Then
+one transaction gave both of them everything back: {link('tx', back)}. All they lost was the network's fee: {fees[0]} XLM for the one
+who also started the refunds, and {fees[1]} XLM.
 
 ## What was refused
 

@@ -1,0 +1,23 @@
+# Is the contract on testnet built from the code in this repository?
+name: the contract on Stellar is this code
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["lumengate/deployments.json", ".github/workflows/verify.yml"]
+  workflow_run: {workflows: [testnet], types: [completed]}
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: stellar/stellar-cli@v30.0.1
+      - run: rustup target add wasm32v1-none
+      - run: stellar contract build
+      - run: |
+          ID=$(python3 -c "import json;print(json.load(open('lumengate/deployments.json'))['testnet'])")
+          stellar contract fetch --id "$ID" --network testnet --out-file /tmp/on-chain.wasm
+          sha256sum /tmp/on-chain.wasm target/wasm32v1-none/release/lumengate_share.wasm
+          cmp /tmp/on-chain.wasm target/wasm32v1-none/release/lumengate_share.wasm

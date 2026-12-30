@@ -87,7 +87,7 @@ fn config() -> NetworkConfig {
         },
         rent_fee_configuration: RentFeeConfiguration {
             fee_per_write_1kb: 11_800,
-            fee_per_rent_1kb: 11_800,
+            fee_per_rent_1kb: 0 /* rent is not modelled */,
             fee_per_write_entry: 10_000,
             persistent_rent_rate_denominator: 1_215,
             temporary_rent_rate_denominator: 2_430,

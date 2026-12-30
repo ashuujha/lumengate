@@ -16,11 +16,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from stellar_sdk import StrKey
+from stellar_sdk import Keypair, StrKey
 
 from . import proof
 from .chain import NETWORKS, Chain, Terms, deployed
-from .errors import BadProof, ChainDown, LumengateError, NotPaid
+from .errors import BadProof, ChainDown, LumengateError, NotDelivered, NotPaid, Refused
 from .money import XLM, Asset, from_stroops, to_stroops
 from .shelf import Shelf
 
@@ -57,16 +57,25 @@ class Lumengate:
         contract: str | None = None,
         rpc: str | None = None,
         friendbot: str | None = None,
+        keeper: str | None = None,
+        deliver_within: int = 600,
         answers: str = ":memory:",
         origin: str | None = None,
+        welcome: tuple[str, str] | None = None,
         http: httpx.AsyncClient | None = None,
     ) -> None:
         """
         name     part of what the contract calls each item. Changing it starts every
                  item again from zero buyers.
+        keeper   the secret key of an account that confirms deliveries. With it, the contract
+                 holds your money until the answer exists, and refunds everybody when it
+                 does not come within `deliver_within` seconds of the first sale. This key
+                 can do nothing else and never gets money. It needs a little XLM for fees.
+                 Without it you are paid at once and the page tells buyers so.
         answers  a file for finished answers, so that a restart does not run them again.
         origin   the public address, such as https://shop.example. Set it behind a proxy
                  that changes the Host header.
+        welcome  a button at the top of the shop page: (text, path).
         """
         if network not in NETWORKS:
             raise ValueError("network must be 'testnet' or 'mainnet'")
@@ -83,9 +92,16 @@ class Lumengate:
         self.origin = origin.rstrip("/") if origin else None
         self.token = asset.contract(self.net["passphrase"])
         self.chain = Chain(contract, self.net["passphrase"], self.net["rpc"], http)
+        self.keeper = Keypair.from_secret(keeper) if keeper else None
+        self.deliver_within = deliver_within if keeper else 0
+        if keeper and not 30 <= deliver_within <= 30 * 86400:
+            raise ValueError("deliver_within must be between 30 seconds and 30 days")
+        self._keeping = asyncio.Lock()
+        self._awake = False
+        self.welcome = welcome
         self.shelf = Shelf(answers)
         self._making: dict[str, asyncio.Lock] = {}
-        self._quotes: dict[bytes, tuple[float, dict]] = {}
+        self._quotes: dict[Terms, tuple[float, dict]] = {}
         self._seated: set[tuple[bytes, str]] = set()
 
     # Setting up
@@ -93,14 +109,15 @@ class Lumengate:
     def init_app(self, app: FastAPI) -> FastAPI:
         app.add_exception_handler(LumengateError, self._on_error)
         for path, view in {
-            "/lumengate": self._home, "/lumengate/live": self._live,
+            "/lumengate": self._home, "/lumengate/live": self._live, "/lumengate/cheat": self._cheat,
             "/lumengate/routes": self._routes, "/lumengate/health": self._health,
             "/lumengate/web/{name}": self._file,
         }.items():
             app.add_api_route(path, view, methods=["GET"], include_in_schema=False)
         return app
 
-    def share(self, price: str, *, floor: str = "0", title: str | None = None) -> Callable:
+    def share(self, price: str, *, floor: str = "0", title: str | None = None,
+              deliver_within: int | None = None) -> Callable:
         """Sell a GET route. Everyone who buys the same URL ends up paying the same.
 
         price  what the first buyer pays, and what the seller gets for it.
@@ -110,6 +127,9 @@ class Lumengate:
         The route runs once per URL and its answer is kept. Path and query together are
         the URL, so /weather?city=Kolkata and /weather?city=Delhi are two things to buy.
         """
+        wait = self.deliver_within if deliver_within is None else deliver_within
+        if wait and not self.keeper:
+            raise ValueError("deliver_within needs a keeper: see Lumengate(keeper=...)")
         top, low = to_stroops(price), to_stroops(floor, zero_ok=True)
         if low > top:
             raise ValueError("the floor cannot be higher than the price")
@@ -127,7 +147,7 @@ class Lumengate:
                         return await func(*args, **kwargs)
                     return await run_in_threadpool(func, *args, **kwargs)
 
-                return await self._serve(_lg_request, top, low, run)
+                return await self._serve(_lg_request, top, low, wait, run)
 
             # FastAPI reads the signature to decide what to inject.
             params = list(signature.parameters.values())
@@ -136,43 +156,69 @@ class Lumengate:
             head = [p for p in params if p.kind is not inspect.Parameter.VAR_KEYWORD]
             paid.__signature__ = signature.replace(parameters=[*head, extra, *tail])  # type: ignore[attr-defined]
             paid.__lumengate__ = {  # type: ignore[attr-defined]
-                "price": from_stroops(top), "floor": from_stroops(low), "asset": self.asset.code,
+                "price": from_stroops(top), "floor": from_stroops(low), "asset": self.asset.code, "wait": wait,
                 "title": title or (inspect.getdoc(func) or func.__name__.replace("_", " ")).split("\n")[0],
             }
             return paid
 
         return decorator
 
-    def terms(self, resource: str, price: int, floor: int) -> Terms:
-        return Terms(self.pay_to, self.token, price, floor, Terms.name(self.name, resource))
+    def terms(self, resource: str, price: int, floor: int, wait: int | None = None) -> Terms:
+        return Terms(self.pay_to, self.token, price, floor, Terms.name(self.name, resource),
+                     self.keeper.public_key if self.keeper else self.pay_to,
+                     self.deliver_within if wait is None else wait)
+
+    def _terms_of(self, name: str, info: dict) -> Terms:
+        return self.terms(name, to_stroops(info["price"]), to_stroops(info["floor"], zero_ok=True), info["wait"])
 
     # Serving a request
 
-    async def _serve(self, request: Request, price: int, floor: int, run: Callable) -> Response:
+    async def _serve(self, request: Request, price: int, floor: int, wait: int, run: Callable) -> Response:
         if request.method not in ("GET", "HEAD"):
             raise RuntimeError("@gate.share() is for GET routes: everyone gets the same answer")
         resource = _resource(request.url.path, request.url.query)
-        terms = self.terms(resource, price, floor)
+        terms = self.terms(resource, price, floor, wait)
         header = request.headers.get(PROOF)
         if not header:
             raise NotPaid(await self._offer(request, resource, terms), "This has to be bought first.")
         buyer = proof.check(header, self._host(request))
-        if (terms.resource, buyer) not in self._seated:
-            if await self.chain.seat(terms, buyer) is None:
-                offer = await self._offer(request, resource, terms)
-                raise NotPaid(offer, "This account has not bought this yet.")
-            if len(self._seated) > 50_000:
-                self._seated.clear()
-            self._seated.add((terms.resource, buyer))  # a seat is never taken away
+        known = (terms.resource, buyer) in self._seated
+        if not known and await self.chain.seat(terms, buyer) is None:
+            offer = await self._offer(request, resource, terms)
+            raise NotPaid(offer, "This account has not bought this yet.")
 
         kept, failed = await self._answer(resource, run)
         if failed is not None:
             return failed  # the buyer keeps their seat and can ask again for nothing
+        if not known:
+            if wait:
+                await self._deliver(terms, hashlib.sha256(kept[1]).digest())
+            if len(self._seated) > 50_000:
+                self._seated.clear()
+            self._seated.add((terms.resource, buyer))  # after delivery a seat is never taken away
         media_type, body = kept
         receipt = {"success": True, "network": self.net["id"], "payer": buyer, "contract": self.chain.contract}
         return Response(body, media_type=media_type, headers={
             RECEIPT: _b64(receipt), "Cache-Control": "private, no-store",
             "ETag": f'"{hashlib.sha256(body).hexdigest()}"'})
+
+    async def _deliver(self, terms: Terms, print_: bytes) -> None:
+        """Confirms the answer on the ledger, once. That is what pays the seller."""
+        async with self._keeping:  # one at a time: one account has one sequence number
+            await self.wake_play_accounts()
+            for attempt in range(3):
+                quote = await self.chain.quote(terms)
+                if quote["print"] is not None:
+                    return
+                if quote["until"] and quote["until"] < time.time():
+                    raise NotDelivered("This came too late. The buyers can have all their money back.")
+                try:
+                    await self.chain.deliver(self.keeper, terms, print_)
+                    self._quotes.pop(terms, None)
+                    return
+                except Refused:  # perhaps another copy of this server was faster
+                    if attempt == 2:
+                        raise
 
     async def _answer(self, resource: str, run: Callable) -> tuple[tuple | None, Response | None]:
         kept = await run_in_threadpool(self.shelf.get, resource)
@@ -196,12 +242,12 @@ class Lumengate:
 
     async def _offer(self, request: Request, resource: str, terms: Terms) -> dict:
         now = time.monotonic()
-        held = self._quotes.get(terms.resource)
+        held = self._quotes.get(terms)
         if held is None or now - held[0] > 2:  # so that a flood of visitors is not a flood of calls
             if len(self._quotes) > 5_000:
                 self._quotes.clear()
             held = (now, await self.chain.quote(terms))
-            self._quotes[terms.resource] = held
+            self._quotes[terms] = held
         quote = held[1]
         kept = await run_in_threadpool(self.shelf.get, resource)
         return {
@@ -220,8 +266,10 @@ class Lumengate:
                     "terms": terms.as_json(), "resource": resource, "site": self.name,
                     "assetCode": self.asset.code, "decimals": 7,
                     "buyers": quote["buyers"], "each": str(quote["each"]),
-                    # Once somebody has bought it, everybody can see what they will get.
-                    "sha256": hashlib.sha256(kept[1]).hexdigest() if kept else None,
+                    # The fingerprint of the answer. From the ledger when it was delivered there.
+                    "sha256": quote["print"].hex() if quote["print"] else
+                    hashlib.sha256(kept[1]).hexdigest() if kept else None,
+                    "until": quote["until"],
                     "bytes": len(kept[1]) if kept else None,
                 },
             }],
@@ -262,19 +310,26 @@ class Lumengate:
         return ((WEB / name).read_text("utf-8")
                 .replace("__WEB__", f"{root}/lumengate/web").replace("__DATA__", blob))
 
+    async def _cheat(self, request: Request, resource: str) -> Response:
+        """Attacks on one item, sent to the real contract."""
+        return await self._show("cheat.html", request, resource)
+
     async def _live(self, request: Request, resource: str) -> Response:
         """One item on a big screen: a code to scan, and the money going back."""
+        return await self._show("live.html", request, resource)
+
+    async def _show(self, page: str, request: Request, resource: str) -> Response:
         found = self._find(request.app, resource)
         if found is None:
             return RedirectResponse(request.scope.get("root_path", "") + "/lumengate")
         name, info = found
-        terms = self.terms(name, to_stroops(info["price"]), to_stroops(info["floor"], zero_ok=True))
-        return HTMLResponse(self._page("live.html", request, await self._offer(request, name, terms),
+        terms = self._terms_of(name, info)
+        return HTMLResponse(self._page(page, request, await self._offer(request, name, terms),
                                        title=info["title"]))
 
     async def _home(self, request: Request) -> Response:
         """What this shop sells, and how each thing is doing."""
-        return HTMLResponse(self._page("shop.html", request, None, items=await self._routes(request)))
+        return HTMLResponse(self._page("shop.html", request, None, items=await self._routes(request), welcome=self.welcome))
 
     async def _routes(self, request: Request) -> list[dict]:
         names = [r.path for r in _priced(request.app) if "{" not in r.path and not _needs_query(r)]
@@ -284,14 +339,23 @@ class Lumengate:
             found = self._find(request.app, name)
             if found:
                 info = found[1]
-                terms = self.terms(name, to_stroops(info["price"]), to_stroops(info["floor"], zero_ok=True))
+                terms = self._terms_of(name, info)
                 offer = await self._offer(request, name, terms)
                 items.append({"resource": name, **info, "offer": offer["accepts"][0]})
         return items
 
+    async def wake_play_accounts(self) -> None:
+        """Test network only: gives the keeper and the seller test money if they have no account."""
+        if self._awake or not self.net["friendbot"]:
+            return
+        for address in {self.pay_to, self.keeper.public_key if self.keeper else self.pay_to}:
+            if not await self.chain.exists(address):
+                await self.chain.http.get(self.net["friendbot"], params={"addr": address})
+        self._awake = True
+
     async def _health(self) -> dict:
         ledger = (await self.chain.call("getLatestLedger", {}))["sequence"]
-        return {"status": "ok", "network": self.net["id"], "contract": self.chain.contract,
+        return {"status": "ok", "guarantee_seconds": self.deliver_within, "network": self.net["id"], "contract": self.chain.contract,
                 "pay_to": self.pay_to, "ledger": ledger}
 
     async def _file(self, name: str) -> Response:

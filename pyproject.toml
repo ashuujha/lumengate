@@ -13,7 +13,8 @@ license-files = ["LICENSE", "THIRD_PARTY.md"]
 dependencies = ["fastapi>=0.110", "httpx>=0.27", "stellar-sdk>=13"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "uvicorn>=0.29"]
+mcp = ["mcp>=2"]
+dev = ["pytest>=8", "uvicorn>=0.29", "mcp>=2"]
 
 [tool.setuptools]
 packages = ["lumengate"]

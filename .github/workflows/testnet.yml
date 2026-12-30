@@ -25,6 +25,8 @@ jobs:
           stellar keys generate deployer --network testnet --fund
           ID=$(stellar contract deploy --wasm target/wasm32v1-none/release/lumengate_share.wasm --source deployer --network testnet)
           test -n "$ID"
+          stellar contract fetch --id "$ID" --network testnet --out-file /tmp/on-chain.wasm
+          cmp /tmp/on-chain.wasm target/wasm32v1-none/release/lumengate_share.wasm
           python - "$ID" <<'P'
           import json, sys
           p = "lumengate/deployments.json"

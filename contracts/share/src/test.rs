@@ -1,7 +1,7 @@
 extern crate std;
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, IssuerFlags, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, IssuerFlags, Ledger as _, MockAuth, MockAuthInvoke},
     vec, IntoVal,
 };
 use std::vec::Vec as List;
@@ -30,6 +30,8 @@ fn world(price: i128, floor: i128) -> World {
         price,
         floor,
         resource: BytesN::from_array(&env, &[7; 32]),
+        keeper: Address::generate(&env),
+        wait: 0,
     };
     World {
         share,
@@ -40,7 +42,20 @@ fn world(price: i128, floor: i128) -> World {
     }
 }
 
+fn promised(price: i128, floor: i128) -> World {
+    let mut w = world(price, floor);
+    w.env.ledger().set_timestamp(1_000);
+    w.terms.wait = 600;
+    w
+}
+
 impl World {
+    fn at(&self, second: u64) {
+        self.env.ledger().set_timestamp(second);
+    }
+    fn print(&self) -> BytesN<32> {
+        BytesN::from_array(&self.env, &[9; 32])
+    }
     fn person(&self) -> Address {
         let a = Address::generate(&self.env);
         self.mint.mint(&a, &(1_000 * ONE));
@@ -265,4 +280,135 @@ fn inventing_buyers_never_pays() {
             }
         }
     }
+}
+
+// ---- Delivery
+
+#[test]
+fn the_seller_is_paid_when_the_answer_is_there() {
+    let w = promised(10 * ONE, ONE);
+    let (a, b, c) = (w.person(), w.person(), w.person());
+    let seller = w.terms.seller.clone();
+    assert_eq!(w.share.quote(&w.terms).until, 0);
+    w.buy(&a, &[]);
+    w.at(1_100);
+    w.buy(&b, &[a.clone()]);
+    assert_eq!(w.money.balance(&seller), 0);
+    let q = w.share.quote(&w.terms);
+    assert_eq!((q.until, q.print), (1_600, None));
+    w.at(1_600); // the last moment
+    assert_eq!(w.share.deliver(&w.terms, &w.print()), 11 * ONE);
+    assert_eq!(w.money.balance(&seller), 11 * ONE);
+    let q = w.share.quote(&w.terms);
+    assert_eq!((q.until, q.print), (0, Some(w.print())));
+    // From now on it is an ordinary sale, however late it is.
+    w.at(9_999_999);
+    w.buy(&c, &[a.clone(), b.clone()]);
+    assert_eq!(w.money.balance(&seller), 12 * ONE);
+    assert_eq!((w.spent(&a), w.spent(&b), w.spent(&c)), (4 * ONE, 4 * ONE, 4 * ONE));
+    assert_eq!(w.share.quote(&w.terms).print, Some(w.print()));
+}
+
+#[test]
+fn if_it_never_comes_everybody_gets_everything_back() {
+    let w = promised(10 * ONE, ONE);
+    let people: List<Address> = (0..7).map(|_| w.person()).collect();
+    for (i, p) in people.iter().enumerate() {
+        w.buy(p, if i % 2 == 0 { &people[..i] } else { &[] });
+    }
+    w.at(1_601);
+    let late = |r: Result<_, _>| assert_eq!(r, Err(Ok(Error::TooLate.into())));
+    late(w.share.try_deliver(&w.terms, &w.print()).map(|_| ()));
+    late(w.share.try_buy(&w.person(), &w.terms, &(10 * ONE), &Vec::new(&w.env)).map(|_| ()));
+    w.env.set_auths(&[]); // anybody can start the refunds
+    assert_eq!(w.share.refund(&w.terms, &3), 4);
+    assert_eq!(w.share.buyers(&w.terms, &None, &40).len(), 4);
+    assert_eq!(w.share.refund(&w.terms, &100), 0);
+    assert!(people.iter().all(|p| w.spent(p) == 0));
+    assert_eq!((w.held(), w.money.balance(&w.terms.seller)), (0, 0));
+    // And it can be sold again, with a new clock.
+    w.env.mock_all_auths();
+    assert_eq!(w.buy(&people[0], &[]), 1);
+    assert_eq!(w.share.quote(&w.terms).until, 1_601 + 600);
+}
+
+#[test]
+fn a_claim_in_the_middle_of_the_refunds_takes_nothing_extra() {
+    let w = promised(10 * ONE, 0);
+    let people: List<Address> = (0..5).map(|_| w.person()).collect();
+    people.iter().for_each(|p| { w.buy(p, &[]); });
+    w.at(1_601);
+    w.share.refund(&w.terms, &2);
+    people[..3].iter().for_each(|p| { w.share.claim(&w.terms, p); });
+    w.share.refund(&w.terms, &1);
+    w.share.claim(&w.terms, &people[0]);
+    w.share.refund(&w.terms, &9);
+    assert!(people.iter().all(|p| w.spent(p) == 0));
+    assert_eq!(w.held(), 0);
+}
+
+#[test]
+fn a_refund_that_cannot_be_sent_waits() {
+    let w = promised(10 * ONE, 0);
+    let (a, b) = (w.person(), w.person());
+    w.buy(&a, &[]);
+    w.buy(&b, &[a.clone()]);
+    w.at(1_601);
+    w.mint.set_authorized(&a, &false);
+    assert_eq!(w.share.refund(&w.terms, &9), 0);
+    assert_eq!((w.spent(&a), w.spent(&b)), (5 * ONE, 0));
+    assert!(w.share.try_collect(&w.terms.token, &a).is_err());
+    w.mint.set_authorized(&a, &true);
+    assert_eq!(w.share.collect(&w.terms.token, &a), 5 * ONE);
+    assert_eq!(w.share.collect(&w.terms.token, &a), 0);
+    assert_eq!((w.spent(&a), w.held()), (0, 0));
+}
+
+#[test]
+fn no_refunds_without_a_reason_and_no_deliveries_of_nothing() {
+    let w = promised(10 * ONE, 0);
+    let refund = || w.share.try_refund(&w.terms, &9).err().unwrap().unwrap();
+    let deliver = |t: &Terms| w.share.try_deliver(t, &w.print()).err().unwrap().unwrap();
+    assert_eq!(refund(), Error::NoRefund.into());
+    assert_eq!(deliver(&w.terms), Error::NothingToDeliver.into());
+    w.buy(&w.person(), &[]);
+    w.at(1_600);
+    assert_eq!(refund(), Error::NoRefund.into());
+    w.share.deliver(&w.terms, &w.print());
+    assert_eq!(deliver(&w.terms), Error::NothingToDeliver.into());
+    w.at(5_000);
+    assert_eq!(refund(), Error::NoRefund.into());
+    // Without a waiting time there is nothing to deliver or to refund.
+    let plain = Terms { wait: 0, ..w.terms.clone() };
+    w.share.buy(&w.person(), &plain, &(10 * ONE), &Vec::new(&w.env));
+    assert_eq!(deliver(&plain), Error::NothingToDeliver.into());
+    assert_eq!(w.share.try_refund(&plain, &9).err().unwrap().unwrap(), Error::NoRefund.into());
+}
+
+#[test]
+fn only_the_keeper_can_say_that_it_was_delivered() {
+    let w = promised(10 * ONE, 0);
+    w.buy(&w.person(), &[]);
+    let args = (w.terms.clone(), w.print()).into_val(&w.env);
+    w.env.mock_auths(&[MockAuth {
+        address: &w.terms.seller,
+        invoke: &MockAuthInvoke { contract: &w.share.address, fn_name: "deliver", args, sub_invokes: &[] },
+    }]);
+    assert!(w.share.try_deliver(&w.terms, &w.print()).is_err());
+    assert_eq!(w.money.balance(&w.terms.seller), 0);
+}
+
+#[test]
+fn two_items_never_touch_each_others_money() {
+    let w = promised(10 * ONE, 0);
+    let other = Terms { resource: BytesN::from_array(&w.env, &[8; 32]), ..w.terms.clone() };
+    let (a, b) = (w.person(), w.person());
+    w.buy(&a, &[]);
+    w.at(1_500);
+    w.share.buy(&b, &other, &(10 * ONE), &Vec::new(&w.env));
+    w.at(1_601);
+    w.share.refund(&w.terms, &9);
+    assert_eq!((w.spent(&a), w.spent(&b), w.held()), (0, 10 * ONE, 10 * ONE));
+    w.share.deliver(&other, &w.print());
+    assert_eq!((w.held(), w.money.balance(&w.terms.seller)), (0, 10 * ONE));
 }

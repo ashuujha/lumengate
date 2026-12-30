@@ -20,7 +20,7 @@ counter = iter(range(10**6))
 class Shop:
     def __init__(self, net, person):
         self.net, self.person = net, person
-        self.seller = person()
+        self.seller, self.keeper = person(), person()
         self.app = FastAPI()
         self.runs, self.broken = 0, False
         self.http = httpx.AsyncClient(timeout=60, mounts={
@@ -30,7 +30,7 @@ class Shop:
 
     def new_gate(self, app, name=None):
         self.name = name or f"shop {next(counter)}"
-        gate = Lumengate(self.seller.public_key, name=self.name, contract=self.net["contract"],
+        gate = Lumengate(self.seller.public_key, name=self.name, keeper=self.keeper.secret, contract=self.net["contract"],
                          rpc=self.net["rpc"], http=self.http)
         gate.init_app(app)
 
@@ -47,6 +47,16 @@ class Shop:
         @gate.share("2", floor="2")
         def fixed(n: int):
             return Response(f"number {n}", media_type="text/plain")
+
+        @app.get("/plain")
+        @gate.share("3", deliver_within=0)
+        def plain():
+            return {"plain": True}
+
+        @app.get("/slow")
+        @gate.share("10", deliver_within=1)
+        async def slow():
+            raise HTTPException(503, "never")
         return gate
 
     def buyer(self, **kw):
@@ -153,7 +163,7 @@ def test_each_url_is_its_own_thing(shop):
         assert (await b.get("http://shop/fixed/7")).text == "number 7"
         assert b.spent == 22 * STROOPS
         names = [i["resource"] for i in (await shop.http.get("http://shop/lumengate/routes")).json()]
-        assert names == ["/report", "/fixed/7", "/report?q=y", "/report?q=x"]
+        assert names == ["/report", "/plain", "/slow", "/fixed/7", "/report?q=y", "/report?q=x"]
     go(story())
 
 
@@ -258,3 +268,86 @@ def test_settings_that_make_no_sense(shop):
     with pytest.raises(ValueError):
         Lumengate("not an address", contract=shop.net["contract"])
     assert Terms.name("a", "b") != Terms.name("ab", "")
+
+
+def test_the_seller_is_paid_only_when_the_answer_is_there(shop):
+    async def story():
+        start = await shop.balance(shop.seller.public_key)
+        b = shop.buyer()
+        shop.broken = True
+        await b.get("http://shop/report")
+        assert await shop.balance(shop.seller.public_key) == start
+        assert (await b.look("http://shop/report"))["sha256"] is None
+        shop.broken = False
+        got = await b.get("http://shop/report")
+        assert await shop.balance(shop.seller.public_key) == start + 10 * STROOPS
+        # The fingerprint is on the ledger, not only in the server's words.
+        assert (await shop.chain.quote(b.bought[0]))["print"] == hashlib.sha256(got.content).digest()
+    go(story())
+
+
+def test_no_answer_means_all_the_money_back(shop):
+    async def story():
+        a, b = shop.buyer(), shop.buyer()
+        for one in (a, b):
+            assert (await one.get("http://shop/slow")).status_code == 503
+        terms = a.bought[0]
+        with pytest.raises(Refused, match="nothing to refund"):
+            await shop.chain.refund(shop.keeper, terms)
+        await asyncio.sleep(2.2)
+        with pytest.raises(Refused, match="only refunds"):
+            await shop.buyer().get("http://shop/slow")
+        await shop.chain.refund(shop.keeper, terms)
+        assert await shop.chain.buyers(terms) == []
+        for one in (a, b):
+            assert 10_000 * STROOPS - await shop.balance(one.keypair.public_key) < STROOPS  # fees
+    go(story())
+
+
+def test_two_servers_deliver_once(shop):
+    async def story():
+        twin = FastAPI()
+        other = shop.new_gate(twin, name=shop.name)
+        b = shop.buyer()
+        await b._pay((await shop.http.get("http://shop/report")).json())
+        card = {"PAYMENT-SIGNATURE": proof.make(b.keypair, "shop")}
+        client = httpx.AsyncClient(transport=httpx.ASGITransport(twin))
+        # Both make their own copy, which differ. The ledger keeps one fingerprint.
+        r = await asyncio.gather(shop.http.get("http://shop/report", headers=card),
+                                 client.get("http://shop/report", headers=card))
+        assert [x.status_code for x in r] == [200, 200]
+        assert other.keeper == shop.gate.keeper
+    go(story())
+
+
+def test_waiting_for_a_better_price(shop):
+    async def story():
+        await shop.buyer().get("http://shop/report")
+        patient = shop.buyer()
+        waiting = asyncio.create_task(patient.get_when("http://shop/report", "4", patience=20, every=0.1))
+        await asyncio.sleep(0.5)
+        assert patient.spent == 0
+        await shop.buyer().get("http://shop/report")
+        assert (await waiting).status_code == 200
+        assert patient.spent == 4 * STROOPS and patient.max_per_item == 10 * STROOPS
+        with pytest.raises(OverBudget):
+            await shop.buyer().get_when("http://shop/report", "1.5", patience=0.3, every=0.1)
+    go(story())
+
+
+def test_an_assistant_can_buy_within_its_limit(shop):
+    from lumengate.mcp import build
+
+    async def story():
+        server = build(shop.buyer(budget="12"))
+
+        async def use(tool, **args):
+            result = await server.call_tool(tool, args)
+            return json.loads(result.content[0].text)
+        assert (await use("look", url="http://shop/report"))["price_now"] == "10"
+        assert (await use("buy", url="http://shop/report"))["paid"] == "10"
+        assert (await use("buy", url="http://shop/report"))["paid"] == "0"
+        assert "budget" in (await use("buy", url="http://shop/report?q=2"))["error"]
+        await shop.buyer().get("http://shop/report")
+        assert (await use("spent")) == {"paid": "10", "cost_by_now": "5.5", "budget": "12"}
+    go(story())

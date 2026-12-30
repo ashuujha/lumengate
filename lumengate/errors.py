@@ -25,3 +25,12 @@ class ChainDown(LumengateError):
 
 class Refused(LumengateError):
     """The contract or the network said no."""
+
+
+class LedgerFailure(Refused):
+    """It looked fine in the simulation and then failed. Only the network fee is gone."""
+
+
+class NotDelivered(LumengateError):
+    """The seller was too late. The buyers can have their money back."""
+    status = 410
