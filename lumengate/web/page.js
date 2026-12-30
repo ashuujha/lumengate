@@ -637,6 +637,9 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     : `The seller gets ${money(terms.price)} from the first buyer${Number(terms.floor) ? ` and ${money(terms.floor)} from each later one` : " and nothing after that"}. A contract on Stellar with no owner splits the rest.`;
   $("test").hidden = !playMoney;
   if (playMoney) $("wallet").className = "full quiet";
+  // With free test money as the obvious choice, tuck the other ways to pay behind a summary.
+  // Where there is no test money (a real deployment), leave them open so a wallet is in sight.
+  if ($("more-pay")) $("more-pay").open = !playMoney;
   $("more").onclick = () => busy("more-status", () => (myPledge ? friends(2) : robots(3)));
 
   // ---- Buying together.

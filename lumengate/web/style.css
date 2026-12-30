@@ -147,6 +147,11 @@ input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 #pay.goal .group{order:-1;border-top:0;margin:14px 0 18px;padding:0 0 18px;border-bottom:1px solid var(--line)}
 #pay.goal .group .field{flex-wrap:wrap}#pay.goal .group button{flex:1 1 100%}
 #pay.goal .quiet{font-weight:450;font-size:.9375rem}
+.more-pay>summary{list-style:none;cursor:pointer;color:var(--soft);font-size:.9375rem;text-align:center;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;margin-top:8px}
+.more-pay>summary::-webkit-details-marker{display:none}
+.more-pay>summary::after{content:"\25be";font-size:.85em}
+.more-pay[open]>summary::after{content:"\25b4"}
+.more-pay>summary:hover{color:var(--ink)}
 .sample{white-space:pre-wrap;font:inherit;font-size:.9375rem;line-height:1.55;color:var(--text);margin:0;overflow-wrap:anywhere}
 .tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs button{margin:0}.tabs .on{background:#ffffff1f;border-color:#ffffff8c}
 .group{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.group p{font-size:.9375rem}
