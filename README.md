@@ -7,7 +7,7 @@ back to the people before them, in the same transaction. After ten buyers, all t
 
 **[Open the live demo](https://lumengate.vercel.app)** · no wallet, free test money
 
-Contract on Stellar testnet: [`CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7`](https://stellar.expert/explorer/testnet/contract/CAT32ZNPUDP7BM2UUPHVHPEUND4QW4T7OSYZ2AZPYBYHWF5LSDQQM6J7) ·
+Contract on Stellar testnet: [`CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU`](https://stellar.expert/explorer/testnet/contract/CDN6FDDCHSIVXYH2OTIVS4RPKNE47JM4LRHNEQHTXJB5OYMVEBA53LQU) ·
 [What happened on testnet, with every transaction](docs/TESTNET.md)
 
 ![The live view: what each buyer paid, how much of it came back, and a code to scan](docs/live.png)
