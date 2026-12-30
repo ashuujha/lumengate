@@ -143,13 +143,15 @@ class Buyer:
                     raise BadOffer(str(exc)) from exc
                 self.spent += most
                 await self.chain.join(self.keypair, terms, most)
-                end = time.monotonic() + patience
+                end, stepped_back = time.monotonic() + patience, False
                 while await self.chain.seat(terms, me) is None:
                     if await self._complete(terms):
-                        # Everybody sees at the same moment that the group is complete. A short
-                        # wait of a different length for each means that one pays the fee, not all.
-                        await asyncio.sleep(random.random() * min(len(await self.chain.waiting(terms)), 10) / 2)
-                        if not await self._complete(terms):
+                        # Everybody sees at the same moment that the group is complete. The first
+                        # in line pays the fee. The others step in when that takes too long.
+                        line = [p["buyer"] for p in await self.chain.waiting(terms)]
+                        if line[:1] != [me] and not stepped_back:
+                            stepped_back = True
+                            await self._seat_within(terms, 12 + random.random() * 12)
                             continue
                         try:
                             await self.chain.start(self.keypair, terms)
@@ -171,6 +173,11 @@ class Buyer:
             else:
                 self._seen[str(target)] = await self._pay(response.json())
             return await self._wait_for(target)
+
+    async def _seat_within(self, terms: Terms, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and await self.chain.seat(terms, self.keypair.public_key) is None:
+            await asyncio.sleep(1)
 
     async def _complete(self, terms: Terms) -> bool:
         waiting = [p["most"] for p in await self.chain.waiting(terms)]
