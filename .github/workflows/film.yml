@@ -1,0 +1,22 @@
+name: film
+# Films the demo on the live site, with real testnet payments, and saves it as docs/demo.mp4.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  film:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg xvfb && pip install -q playwright
+      - run: xvfb-run -s "-screen 0 1920x1300x24" python scripts/film.py film
+      - run: |
+          cp film/lumengate-demo.mp4 docs/demo.mp4
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add docs/demo.mp4 && git commit -m "Film the demo" && git pull --rebase && git push
