@@ -49,7 +49,7 @@ After *n* buyers each has paid `floor + (price - floor) / n`.
 
 A good report can cost thousands, and [people who cannot justify that alone go looking for a way
 around it](https://www.searchfunder.com/post/access-to-industry-reports-other-than-ibisworld). Making it costs the seller once.
-Copying it costs nothing. Yet every buyer pays the full price again, and whoever buys first is a fool for not waiting.
+Copying it costs nothing. Yet every buyer pays the full price again, and whoever buys first pays the most.
 
 Lumengate removes both problems:
 

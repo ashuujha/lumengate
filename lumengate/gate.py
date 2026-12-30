@@ -409,11 +409,12 @@ class Lumengate:
                     "issuer": info["issuer"] if "issuer" in info else self.asset.issuer,
                     "buyers": quote["buyers"], "each": str(quote["each"]),
                     "goal": info.get("goal") or 0, "preview": info.get("preview") or "",
-                    # The fingerprint of the answer. From the ledger when it was delivered there.
-                    "sha256": quote["print"].hex() if quote["print"] else
-                    hashlib.sha256(kept[1]).hexdigest() if kept else None,
+                    # The fingerprint of the answer, and its size. Only once it is on the ledger,
+                    # which is after delivery. Before that, showing them would give a non-buyer the
+                    # hash and exact length of a paid answer, and a short one could be guessed from it.
+                    "sha256": quote["print"].hex() if quote["print"] else None,
                     "until": quote["until"],
-                    "bytes": len(kept[1]) if kept else None,
+                    "bytes": len(kept[1]) if quote["print"] and kept else None,
                 },
             }],
         }

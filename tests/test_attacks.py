@@ -113,3 +113,19 @@ def test_agents_get_their_money_back_by_themselves(shop):
         assert await a.money_back() == 0 and a.bought == []
         assert time.time() > 0
     go(story())
+
+
+def test_the_answers_hash_is_not_shown_before_it_is_delivered(shop):
+    """A non-buyer must not learn the SHA-256 or the exact length of a paid answer: a short
+    answer could be guessed from its hash. They appear only once the hash is on the ledger."""
+    async def story():
+        # A held item with its answer cached but not yet confirmed on the ledger.
+        shop.gate.shelf.put("/report?q=z", "text/plain", b"a short secret")
+        offer = (await shop.http.get("http://shop/report?q=z")).json()["accepts"][0]["extra"]
+        assert offer["sha256"] is None and offer["bytes"] is None
+        # After a real buy and delivery, the hash (now public on the ledger) is shown and matches.
+        answer = await shop.buyer().get("http://shop/report?q=z")
+        import hashlib as _h
+        offer2 = (await shop.http.get("http://shop/report?q=z")).json()["accepts"][0]["extra"]
+        assert offer2["sha256"] == _h.sha256(answer.content).hexdigest()
+    go(story())
