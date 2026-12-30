@@ -151,7 +151,7 @@ A second round, against the parts around the contract:
 | A shop that had restarted made a new copy of live data, and buyers were told it was not the copy others got | The demo sells an hour that is over, which cannot change. See the limits below |
 | A link with a very long text broke the code to scan and made headers too big for some proxies | Links have a longest size, and long ones are shared as text |
 
-Then 3,000 requests made at random, with broken signatures, strange addresses and half a megabyte of nonsense: no crash, and
+Then 3,000 requests made at random, with broken signatures, strange addresses and 50,000 characters of nonsense: no crash, and
 nothing came out unpaid.
 
 We also found that `?utm_source=x` made a new item at the full price. Parameters that the route does not know no longer count,
