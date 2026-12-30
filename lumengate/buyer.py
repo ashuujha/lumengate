@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import ipaddress
 import os
+import random
 import socket
 import sys
 import time
@@ -145,6 +146,11 @@ class Buyer:
                 end = time.monotonic() + patience
                 while await self.chain.seat(terms, me) is None:
                     if await self._complete(terms):
+                        # Everybody sees at the same moment that the group is complete. A short
+                        # wait of a different length for each means that one pays the fee, not all.
+                        await asyncio.sleep(random.random() * min(len(await self.chain.waiting(terms)), 10) / 2)
+                        if not await self._complete(terms):
+                            continue
                         try:
                             await self.chain.start(self.keypair, terms)
                         except Refused:  # somebody else was faster, or somebody just left

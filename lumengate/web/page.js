@@ -207,6 +207,8 @@
         await open();
       } else if (!seat && myPledge && ready(group, total) && testWallet()?.publicKey() === me) {
         say("wait-status", "Everybody is here. Buying for the whole group…");
+        await L.sleep(Math.random() * 2000); // so that one of the group pays the fee, not all
+        if (await chain.seat(terms, me)) return;
         await chain.start(terms, me, L.signWith(testWallet())).catch(() => {}); // or somebody else was faster
       }
     } finally { moving = false; }

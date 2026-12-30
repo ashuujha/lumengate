@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import random
 from dataclasses import dataclass
 from importlib import resources
 
@@ -191,15 +192,24 @@ class Chain:
 
     async def call(self, method: str, params: dict) -> dict:
         body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-        try:
-            response = await self.http.post(self.rpc, json=body)
-            response.raise_for_status()
-            answer = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ChainDown("Stellar could not be reached. Try again in a moment.") from exc
-        if "result" not in answer:
-            raise ChainDown(f"Stellar's server had a problem: {answer.get('error')}")
-        return answer["result"]
+        # Public servers turn requests away when they are busy. Asking again is safe for every
+        # method we use: a signed transaction can only happen once.
+        for attempt in range(5):
+            try:
+                response = await self.http.post(self.rpc, json=body)
+                busy = response.status_code in (429, 502, 503, 504)
+                if not busy:
+                    response.raise_for_status()
+                    answer = response.json()
+                    if "result" in answer:
+                        return answer["result"]
+                    busy = "retry later" in str(answer.get("error"))
+            except (httpx.HTTPError, ValueError) as exc:
+                raise ChainDown("Stellar could not be reached. Try again in a moment.") from exc
+            if not busy:
+                raise ChainDown(f"Stellar's server had a problem: {answer.get('error')}")
+            await asyncio.sleep((0.4 + random.random()) * 2 ** attempt / 2)
+        raise ChainDown("Stellar's server is too busy. Try again in a moment.")
 
     def _build(self, source: Account, function: str, args: list, fee: int = 100) -> TransactionBuilder:
         return (TransactionBuilder(source, self.passphrase, base_fee=fee)

@@ -443,3 +443,31 @@ def test_anybody_can_sell_a_text(shop):
         for wrong in ("/s/", "/s/x", end[:-1], end + "A", end[:-1] + ("A" if end[-1] != "A" else "B"), "/s/%F0%9F%98%80"):
             assert (await shop.http.get("http://shop" + wrong)).status_code == 404, wrong
     go(story())
+
+
+def test_a_busy_network_server_is_asked_again(shop, monkeypatch):
+    """Stellar's public server answered this in the middle of a group purchase."""
+    async def story():
+        import lumengate.chain
+        real_sleep, turns = asyncio.sleep, []
+
+        async def quick(seconds):
+            await real_sleep(min(seconds, 0.01))
+        monkeypatch.setattr(lumengate.chain.asyncio, "sleep", quick)
+        kinds = [httpx.Response(200, json={"error": {"code": -32004, "message": "preflight queue full; retry later"}}),
+                 httpx.Response(429), httpx.Response(503), httpx.Response(200, json={"result": {"sequence": 7}})]
+
+        def answer(request):
+            turns.append(1)
+            return kinds[min(len(turns), len(kinds)) - 1]
+        chain = Chain("C", "x", "http://rpc", httpx.AsyncClient(transport=httpx.MockTransport(answer)))
+        assert await chain.call("getLatestLedger", {}) == {"sequence": 7} and len(turns) == 4
+        kinds[:] = [httpx.Response(429)]
+        with pytest.raises(Exception, match="too busy"):
+            await chain.call("getLatestLedger", {})
+        kinds[:] = [httpx.Response(200, json={"error": {"code": -32602, "message": "bad"}})]
+        turns.clear()
+        with pytest.raises(Exception, match="problem"):
+            await chain.call("getLatestLedger", {})
+        assert len(turns) == 1
+    go(story())

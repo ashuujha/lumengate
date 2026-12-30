@@ -34,14 +34,20 @@ window.Lumengate = (() => {
     });
 
     async function call(method, params) {
-      let answer;
-      try {
-        const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-        answer = await r.json();
-      } catch { throw new Error("Stellar could not be reached. Check your connection and try again."); }
-      if (!answer.result) throw new Error("Stellar's server had a problem. Try again in a moment.");
-      return answer.result;
+      // Public servers turn requests away when they are busy. Asking again is safe.
+      for (let i = 0; ; i++) {
+        let answer, busy;
+        try {
+          const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+          busy = [429, 502, 503, 504].includes(r.status);
+          answer = busy ? {} : await r.json();
+        } catch { throw new Error("Stellar could not be reached. Check your connection and try again."); }
+        if (answer.result) return answer.result;
+        busy ||= /retry later/.test(answer.error?.message);
+        if (!busy || i === 4) throw new Error(busy ? "Stellar's server is too busy. Try again in a moment." : "Stellar's server had a problem. Try again in a moment.");
+        await sleep((400 + Math.random() * 1000) * 2 ** i / 2);
+      }
     }
 
     // Somebody can buy between our simulation and our payment. Then the contract also has
