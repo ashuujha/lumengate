@@ -1,0 +1,10 @@
+target/
+test_snapshots/
+__pycache__/
+*.egg-info/
+*.db*
+build/
+dist/
+.venv/
+.env
+.pytest_cache/

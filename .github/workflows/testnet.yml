@@ -1,0 +1,46 @@
+# Builds the contract, puts it on Stellar's test network, plays the story and writes it down.
+name: testnet
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["contracts/**", "scripts/testnet.py", ".github/workflows/testnet.yml"]
+permissions:
+  contents: write
+concurrency: testnet
+jobs:
+  story:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: stellar/stellar-cli@v30.0.1
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup target add wasm32v1-none
+      - run: stellar contract build
+      - name: Deploy
+        run: |
+          stellar keys generate deployer --network testnet --fund
+          ID=$(stellar contract deploy --wasm target/wasm32v1-none/release/lumengate_share.wasm --source deployer --network testnet)
+          test -n "$ID"
+          python - "$ID" <<'P'
+          import json, sys
+          p = "lumengate/deployments.json"
+          d = json.load(open(p)); d["testnet"] = sys.argv[1]
+          open(p, "w").write(json.dumps(d, indent=2) + "\n")
+          P
+      - run: pip install -e .
+      - run: python scripts/testnet.py
+      - name: Write it down
+        run: |
+          git config user.name "Ashutosh"
+          git config user.email "186135145+ashuujha@users.noreply.github.com"
+          cp lumengate/deployments.json docs/TESTNET.md /tmp
+          git fetch origin "$GITHUB_REF_NAME"
+          git checkout --force -B written FETCH_HEAD
+          mkdir -p docs && cp /tmp/deployments.json lumengate/ && cp /tmp/TESTNET.md docs/
+          git add lumengate/deployments.json docs/TESTNET.md
+          git commit -m "What happened on testnet"
+          git push origin "HEAD:$GITHUB_REF_NAME"

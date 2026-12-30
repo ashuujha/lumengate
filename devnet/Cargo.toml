@@ -1,0 +1,19 @@
+[package]
+name = "lumengate-devnet"
+description = "A one-process Stellar network for tests. Runs contracts on Stellar's own engine."
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+soroban-env-host = { version = "=30.0.1", features = ["recording_mode", "testutils"] }
+soroban-simulation = { version = "=30.0.1", features = ["testutils"] }
+anyhow = "1"
+ed25519-dalek = "2"
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+tiny_http = "0.12"
+
+[profile.dev]
+opt-level = 1

@@ -1,0 +1,209 @@
+"""Talks to the contract through Stellar's RPC."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from dataclasses import dataclass
+from importlib import resources
+
+import httpx
+from stellar_sdk import Account, Address, Keypair, Network, TransactionBuilder, scval, xdr
+
+from .errors import ChainDown, Refused
+
+NETWORKS = {
+    "testnet": {
+        "id": "stellar:testnet",
+        "passphrase": Network.TESTNET_NETWORK_PASSPHRASE,
+        "rpc": "https://soroban-testnet.stellar.org",
+        "friendbot": "https://friendbot.stellar.org",
+        "explorer": "https://stellar.expert/explorer/testnet",
+    },
+    "mainnet": {
+        "id": "stellar:pubnet",
+        "passphrase": Network.PUBLIC_NETWORK_PASSPHRASE,
+        "rpc": "https://mainnet.sorobanrpc.com",
+        "friendbot": None,
+        "explorer": "https://stellar.expert/explorer/public",
+    },
+}
+
+REASONS = {
+    1: "The price or the floor makes no sense.",
+    2: "This account has bought this already.",
+    3: "The payment was less than the price.",
+    4: "This account has not bought this.",
+}
+
+
+def deployed(network: str) -> str | None:
+    """The contract that this version of the package knows about."""
+    text = resources.files(__package__).joinpath("deployments.json").read_text("utf-8")
+    return json.loads(text).get(network)
+
+
+@dataclass(frozen=True)
+class Terms:
+    """What is sold, by whom, for how much. The contract names an item by the hash of this."""
+    seller: str
+    token: str
+    price: int
+    floor: int
+    resource: bytes
+
+    @staticmethod
+    def name(site: str, resource: str) -> bytes:
+        return hashlib.sha256(f"{site}\n{resource}".encode()).digest()
+
+    def scval(self) -> xdr.SCVal:
+        return scval.to_struct({
+            "seller": scval.to_address(self.seller),
+            "token": scval.to_address(self.token),
+            "price": scval.to_int128(self.price),
+            "floor": scval.to_int128(self.floor),
+            "resource": scval.to_bytes(self.resource),
+        })
+
+    def as_json(self) -> dict:
+        return {"seller": self.seller, "token": self.token, "price": str(self.price),
+                "floor": str(self.floor), "resource": self.resource.hex()}
+
+    @classmethod
+    def from_json(cls, d: dict) -> "Terms":
+        return cls(str(d["seller"]), str(d["token"]), int(d["price"]), int(d["floor"]),
+                   bytes.fromhex(d["resource"]))
+
+
+def _plain(value):
+    if isinstance(value, Address):
+        return value.address
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return value
+
+
+class Chain:
+    def __init__(self, contract: str, passphrase: str, rpc: str, http: httpx.AsyncClient | None = None) -> None:
+        self.contract = contract
+        self.passphrase = passphrase
+        self.rpc = rpc
+        self._http = http
+
+    @property
+    def http(self) -> httpx.AsyncClient:
+        if self._http is None:
+            self._http = httpx.AsyncClient(timeout=20)
+        return self._http
+
+    # Questions. They cost nothing and need no key.
+
+    async def quote(self, terms: Terms) -> dict:
+        return await self._ask("quote", [terms.scval()])
+
+    async def seat(self, terms: Terms, buyer: str) -> dict | None:
+        return await self._ask("seat", [terms.scval(), scval.to_address(buyer)])
+
+    async def buyers(self, terms: Terms, most: int = 120) -> list[dict]:
+        """Everybody who bought it, newest first."""
+        found: list[dict] = []
+        while len(found) < most:
+            before = scval.to_address(found[-1]["buyer"]) if found else scval.to_void()
+            page = await self._ask("buyers", [terms.scval(), before, scval.to_uint32(40)])
+            found += page
+            if len(page) < 40:
+                break
+        return found[:most]
+
+    # Payments.
+
+    async def buy(self, who: Keypair, terms: Terms, pay: int, pay_back: list[str]) -> str:
+        """Buys, and pays the named earlier buyers in the same transaction. Returns its hash."""
+        names = scval.to_vec([scval.to_address(a) for a in pay_back])
+        args = [scval.to_address(who.public_key), terms.scval(), scval.to_int128(pay), names]
+        return await self._send(who, "buy", args)
+
+    async def claim(self, payer: Keypair, terms: Terms, buyer: str) -> str:
+        """Sends a buyer what they are owed. Anybody can do this for anybody."""
+        return await self._send(payer, "claim", [terms.scval(), scval.to_address(buyer)])
+
+    # Plumbing.
+
+    async def call(self, method: str, params: dict) -> dict:
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        try:
+            response = await self.http.post(self.rpc, json=body)
+            response.raise_for_status()
+            answer = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ChainDown("Stellar could not be reached. Try again in a moment.") from exc
+        if "result" not in answer:
+            raise ChainDown(f"Stellar's server had a problem: {answer.get('error')}")
+        return answer["result"]
+
+    def _build(self, source: Account, function: str, args: list, fee: int = 100) -> TransactionBuilder:
+        return (TransactionBuilder(source, self.passphrase, base_fee=fee)
+                .append_invoke_contract_function_op(self.contract, function, args)
+                .set_timeout(120))
+
+    async def _simulate(self, source: Account, function: str, args: list) -> dict:
+        envelope = self._build(source, function, args).build()
+        result = await self.call("simulateTransaction", {"transaction": envelope.to_xdr()})
+        if "error" in result:
+            raise Refused(_reason(result["error"]))
+        return result
+
+    async def _ask(self, function: str, args: list):
+        # A question needs some account as its source. It does not have to exist.
+        nobody = Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", 0)
+        result = await self._simulate(nobody, function, args)
+        return _plain(scval.to_native(result["results"][0]["xdr"]))
+
+    async def _sequence(self, address: str) -> int:
+        key = xdr.LedgerKey(
+            xdr.LedgerEntryType.ACCOUNT,
+            account=xdr.LedgerKeyAccount(Keypair.from_public_key(address).xdr_account_id()))
+        found = (await self.call("getLedgerEntries", {"keys": [key.to_xdr()]})).get("entries") or []
+        if not found:
+            raise Refused("The paying account does not exist on this network yet.")
+        return xdr.LedgerEntryData.from_xdr(found[0]["xdr"]).account.seq_num.sequence_number.int64
+
+    async def _send(self, who: Keypair, function: str, args: list) -> str:
+        sequence = await self._sequence(who.public_key)
+        simulated = await self._simulate(Account(who.public_key, sequence), function, args)
+        builder = self._build(Account(who.public_key, sequence), function, args,
+                              fee=int(simulated["minResourceFee"]) + 10_000)
+        operation = builder.operations[0]
+        operation.auth = [xdr.SorobanAuthorizationEntry.from_xdr(a)
+                          for a in simulated["results"][0].get("auth") or []]
+        builder.set_soroban_data(simulated["transactionData"])
+        envelope = builder.build()
+        envelope.sign(who)
+        name = envelope.hash_hex()
+
+        # Sending the same signed transaction twice is safe: it can only happen once.
+        for attempt in range(5):
+            sent = await self.call("sendTransaction", {"transaction": envelope.to_xdr()})
+            if sent["status"] in ("PENDING", "DUPLICATE"):
+                break
+            if sent["status"] != "TRY_AGAIN_LATER":
+                raise Refused("The network did not take the transaction. Nothing was paid.")
+            await asyncio.sleep(1 + attempt)
+        for attempt in range(60):
+            done = await self.call("getTransaction", {"hash": name})
+            if done["status"] == "SUCCESS":
+                return name
+            if done["status"] == "FAILED":
+                raise Refused("The transaction failed on the ledger. Nothing was paid except the network fee."
+                              + (f" ({done['why']})" if "why" in done else ""))
+            await asyncio.sleep(min(0.2 * (attempt + 1), 1))
+        raise ChainDown(f"No word yet about transaction {name}. It may still go through.")
+
+
+def _reason(error: str) -> str:
+    for number, text in REASONS.items():
+        if f"Error(Contract, #{number})" in error.split("\n")[0]:
+            return text
+    return "The contract refused: " + error.split("\n")[0][:200]

@@ -1,0 +1,58 @@
+{
+  "title": "Who charges for what on Stellar",
+  "checked": "2026-12-30, from each project's public pages. Projects may have changed since.",
+  "question": "When ten people want the same thing, what does the tenth one pay?",
+  "sells_api_calls": [
+    {
+      "name": "x402 on Stellar (official packages)",
+      "does": "One buyer signs one transfer for one request",
+      "price_for_a_group": "none described"
+    },
+    {
+      "name": "StellarPay",
+      "does": "One middleware for several machine payment protocols",
+      "price_for_a_group": "none described"
+    },
+    {
+      "name": "PayProof",
+      "does": "Escrow: the seller is paid for revealing the key to an answer",
+      "price_for_a_group": "none described"
+    },
+    {
+      "name": "OrbitToll",
+      "does": "Escrow that refunds when a paid API fails",
+      "price_for_a_group": "none described"
+    },
+    {
+      "name": "Slash402",
+      "does": "Sellers put up a bond and lose it for lying",
+      "price_for_a_group": "none described"
+    },
+    {
+      "name": "Orbit Channels",
+      "does": "Payment channels, so that thousands of calls need three transactions",
+      "price_for_a_group": "none described"
+    }
+  ],
+  "lowers_the_price_for_a_group": [
+    {
+      "name": "Nestra",
+      "sells": "Physical boards, cut and shared",
+      "price_moves": "when a full sheet reaches one of the shop's price steps",
+      "ends": "yes, the group order is closed"
+    },
+    {
+      "name": "SorobanPool",
+      "sells": "Physical goods for market traders",
+      "price_moves": "in tiers",
+      "ends": "yes, at a deadline with a minimum order"
+    },
+    {
+      "name": "quorum402 (on Hedera, not Stellar)",
+      "sells": "A web resource",
+      "price_moves": "never: every seat has one price",
+      "ends": "yes, nothing opens until enough people have paid"
+    }
+  ],
+  "gap": "We found none where a web resource opens at once for the first buyer and every later buyer lowers the price for everyone who already paid, with no closing date."
+}

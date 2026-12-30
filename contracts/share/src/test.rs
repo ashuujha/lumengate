@@ -1,0 +1,268 @@
+extern crate std;
+use super::*;
+use soroban_sdk::{
+    testutils::{Address as _, IssuerFlags, MockAuth, MockAuthInvoke},
+    vec, IntoVal,
+};
+use std::vec::Vec as List;
+
+const ONE: i128 = 10_000_000;
+
+struct World {
+    env: Env,
+    share: ShareClient<'static>,
+    money: token::Client<'static>,
+    mint: token::StellarAssetClient<'static>,
+    terms: Terms,
+}
+
+fn world(price: i128, floor: i128) -> World {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.cost_estimate().budget().reset_unlimited();
+    let made = env.register_stellar_asset_contract_v2(Address::generate(&env));
+    made.issuer().set_flag(IssuerFlags::RevocableFlag);
+    let asset = made.address();
+    let share = ShareClient::new(&env, &env.register(Share, ()));
+    let terms = Terms {
+        seller: Address::generate(&env),
+        token: asset.clone(),
+        price,
+        floor,
+        resource: BytesN::from_array(&env, &[7; 32]),
+    };
+    World {
+        share,
+        money: token::Client::new(&env, &asset),
+        mint: token::StellarAssetClient::new(&env, &asset),
+        terms,
+        env,
+    }
+}
+
+impl World {
+    fn person(&self) -> Address {
+        let a = Address::generate(&self.env);
+        self.mint.mint(&a, &(1_000 * ONE));
+        a
+    }
+    fn spent(&self, a: &Address) -> i128 {
+        1_000 * ONE - self.money.balance(a)
+    }
+    fn buy(&self, a: &Address, back: &[Address]) -> u32 {
+        let next = self.share.quote(&self.terms).next;
+        self.share.buy(a, &self.terms, &next, &Vec::from_slice(&self.env, back))
+    }
+    fn held(&self) -> i128 {
+        self.money.balance(&self.share.address)
+    }
+    fn owed(&self) -> i128 {
+        let mut sum = 0;
+        let mut before = None;
+        loop {
+            let page = self.share.buyers(&self.terms, &before, &40);
+            if page.is_empty() {
+                return sum;
+            }
+            sum += page.iter().map(|b| b.owed).sum::<i128>();
+            before = Some(page.last().unwrap().buyer);
+        }
+    }
+}
+
+#[test]
+fn everybody_ends_up_paying_the_same() {
+    let w = world(10 * ONE, 0);
+    let mut people: List<Address> = List::new();
+    for n in 1..=5 {
+        let p = w.person();
+        assert_eq!(w.buy(&p, &people), n);
+        people.push(p);
+        let fair = (10 * ONE + n as i128 - 1) / n as i128;
+        assert!(people.iter().all(|p| w.spent(p) == fair));
+        assert_eq!(w.money.balance(&w.terms.seller), 10 * ONE);
+    }
+}
+
+#[test]
+fn the_seller_earns_the_floor_on_every_later_sale() {
+    let w = world(10 * ONE, ONE);
+    let mut people: List<Address> = List::new();
+    for _ in 0..10 {
+        let p = w.person();
+        w.buy(&p, &people);
+        people.push(p);
+    }
+    assert_eq!(w.money.balance(&w.terms.seller), 19 * ONE);
+    assert!(people.iter().all(|p| w.spent(p) == 19 * ONE / 10));
+}
+
+#[test]
+fn a_fixed_price_is_a_floor_as_high_as_the_price() {
+    let w = world(ONE, ONE);
+    for _ in 0..3 {
+        let p = w.person();
+        w.buy(&p, &[]);
+        assert_eq!(w.spent(&p), ONE);
+    }
+    assert_eq!((w.money.balance(&w.terms.seller), w.held()), (3 * ONE, 0));
+}
+
+#[test]
+fn money_can_wait_and_anyone_may_send_it_home() {
+    let w = world(10 * ONE, 0);
+    let (a, b, c) = (w.person(), w.person(), w.person());
+    w.buy(&a, &[]);
+    w.buy(&b, &[]);
+    w.buy(&c, &[]);
+    let each = w.share.quote(&w.terms).each;
+    w.env.set_auths(&[]); // nobody signs this
+    assert_eq!(w.share.claim(&w.terms, &a), 10 * ONE - each);
+    assert_eq!(w.share.claim(&w.terms, &a), 0);
+    assert_eq!(w.share.claim(&w.terms, &b), 5 * ONE - each);
+    assert_eq!((w.spent(&a), w.spent(&b), w.spent(&c)), (each, each, each));
+}
+
+#[test]
+fn paying_too_much_comes_straight_back() {
+    let w = world(10 * ONE, 0);
+    let (a, b) = (w.person(), w.person());
+    w.buy(&a, &[]);
+    // b saw the price before a bought.
+    w.share.buy(&b, &w.terms, &(10 * ONE), &vec![&w.env, a.clone()]);
+    assert_eq!((w.spent(&a), w.spent(&b)), (5 * ONE, 5 * ONE));
+}
+
+#[test]
+fn a_buyer_who_cannot_be_paid_blocks_nobody_and_loses_nothing() {
+    let w = world(10 * ONE, 0);
+    let (a, b, c) = (w.person(), w.person(), w.person());
+    let stranger = w.person();
+    w.buy(&a, &[]);
+    w.mint.set_authorized(&a, &false);
+    w.buy(&b, &[a.clone(), stranger.clone()]);
+    assert_eq!(w.spent(&a), 10 * ONE);
+    assert_eq!(w.spent(&stranger), 0);
+    assert_eq!(w.share.seat(&w.terms, &a).unwrap().owed, 5 * ONE);
+    w.mint.set_authorized(&a, &true);
+    w.buy(&c, &[a.clone(), a.clone(), b.clone()]);
+    assert_eq!(w.spent(&a), w.spent(&c));
+}
+
+#[test]
+fn what_is_refused() {
+    let w = world(10 * ONE, 0);
+    let a = w.person();
+    let none = Vec::new(&w.env);
+    let buy = |terms: &Terms, pay: i128| w.share.try_buy(&a, terms, &pay, &none).err().unwrap().unwrap();
+    assert_eq!(buy(&w.terms, 10 * ONE - 1), Error::PaidTooLittle.into());
+    assert_eq!(buy(&w.terms, -1), Error::PaidTooLittle.into());
+    for (price, floor) in [(0, 0), (-5, -5), (5, 6), (5, -1), (i128::MAX, 0)] {
+        let t = Terms { price, floor, ..w.terms.clone() };
+        assert_eq!(buy(&t, 5), Error::BadTerms.into());
+    }
+    assert_eq!(w.share.try_claim(&w.terms, &a).err().unwrap().unwrap(), Error::NotABuyer.into());
+    w.buy(&a, &[]);
+    assert_eq!(buy(&w.terms, 10 * ONE), Error::AlreadyBought.into());
+    // Another price is another item, so the old buyers' deal cannot be changed.
+    let cheaper = Terms { price: ONE, ..w.terms.clone() };
+    assert_eq!(w.share.quote(&cheaper).buyers, 0);
+    assert!(w.share.seat(&cheaper, &a).is_none());
+}
+
+#[test]
+fn nobody_can_make_you_buy() {
+    let w = world(10 * ONE, 0);
+    let (victim, thief) = (w.person(), w.person());
+    let none: Vec<Address> = Vec::new(&w.env);
+    let args = (victim.clone(), w.terms.clone(), 10 * ONE, none.clone()).into_val(&w.env);
+    w.env.mock_auths(&[MockAuth {
+        address: &thief,
+        invoke: &MockAuthInvoke { contract: &w.share.address, fn_name: "buy", args, sub_invokes: &[] },
+    }]);
+    assert!(w.share.try_buy(&victim, &w.terms, &(10 * ONE), &none).is_err());
+}
+
+#[test]
+fn everyone_can_be_listed() {
+    let w = world(10 * ONE, 0);
+    let people: List<Address> = (0..95).map(|_| w.person()).collect();
+    for p in &people {
+        w.buy(p, &[]);
+    }
+    let mut seen = List::new();
+    let mut before = None;
+    loop {
+        let page = w.share.buyers(&w.terms, &before, &1000);
+        assert!(page.len() <= 40);
+        let Some(last) = page.last() else { break };
+        seen.extend(page.iter().map(|b| b.buyer));
+        before = Some(last.buyer);
+    }
+    seen.reverse();
+    assert_eq!(seen, people);
+}
+
+/// A small repeatable random source, so that a failure can be played again.
+struct Dice(u64);
+impl Dice {
+    fn roll(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+#[test]
+fn whatever_happens_the_contract_can_pay_everyone() {
+    for seed in 1..=60u64 {
+        let mut dice = Dice(seed * 0x9E37_79B9);
+        let price = 1 + dice.roll(if seed % 2 == 0 { 50 } else { 900 * ONE as u64 }) as i128;
+        let floor = dice.roll(price as u64 + 1) as i128;
+        let w = world(price, floor);
+        let mut people: List<Address> = List::new();
+        for _ in 0..25 {
+            if people.is_empty() || dice.roll(3) > 0 {
+                let p = w.person();
+                let some: List<Address> = people.iter().filter(|_| dice.roll(2) == 0).cloned().collect();
+                let pay = w.share.quote(&w.terms).next + dice.roll(1000) as i128;
+                w.share.buy(&p, &w.terms, &pay, &Vec::from_slice(&w.env, &some));
+                people.push(p);
+            } else {
+                let lucky = dice.roll(people.len() as u64) as usize;
+                w.share.claim(&w.terms, &people[lucky]);
+            }
+            let n = people.len() as i128;
+            assert_eq!(w.money.balance(&w.terms.seller), price + (n - 1) * floor);
+            assert!(w.held() >= w.owed());
+            assert!(w.held() - w.owed() < n, "only rounding dust stays");
+        }
+        for p in &people {
+            w.share.claim(&w.terms, p);
+        }
+        let each = w.share.quote(&w.terms).each;
+        assert!(people.iter().all(|p| w.spent(p) == each));
+    }
+}
+
+#[test]
+fn inventing_buyers_never_pays() {
+    let price = 100 * ONE;
+    for floor in [0, ONE, 40 * ONE] {
+        for real in 1..6u32 {
+            let honest = price + (real as i128 - 1) * floor;
+            for fake in 0..6u32 {
+                let w = world(price, floor);
+                let t = &w.terms;
+                // The seller buys from himself first: what real people pay in the end.
+                let taken = real as i128 * each(t, real + fake);
+                assert!(taken <= honest + real as i128);
+                // One real buyer buys twice: it costs more, not less.
+                let once = each(t, real);
+                let twice = (1 + fake as i128) * each(t, real + fake);
+                assert!(twice >= once);
+            }
+        }
+    }
+}

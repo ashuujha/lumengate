@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumengate"
+version = "0.2.0"
+description = "Paid web routes on Stellar. The more people buy, the less everyone paid."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
+dependencies = ["fastapi>=0.110", "httpx>=0.27", "stellar-sdk>=13"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "uvicorn>=0.29"]
+
+[tool.setuptools]
+packages = ["lumengate"]
+
+[tool.setuptools.package-data]
+lumengate = ["web/*", "deployments.json"]
