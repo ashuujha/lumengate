@@ -26,7 +26,7 @@ button:disabled{opacity:.45;cursor:default}
 .col{position:relative;flex:1 1 0;min-width:0;max-width:74px;background:var(--blue);border-radius:9px 9px 0 0;transition:height .9s cubic-bezier(.3,1.25,.5,1);min-height:4px}
 .col.you{background:var(--back)}
 .col.ghost{background:none;border:2px dashed var(--soft);border-bottom:0}
-.col span{position:absolute;top:-24px;left:-20px;right:-20px;text-align:center;font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums}
+.col span{position:absolute;top:-24px;left:0;right:0;text-align:center;font-size:.8rem;font-weight:700;font-variant-numeric:tabular-nums}
 .start{position:absolute;left:0;right:0;top:26px;border-top:2px dashed var(--line);font-size:.78rem;color:var(--soft);text-align:right}
 .names{display:flex;gap:7px;font-size:.78rem;color:var(--soft);margin-top:5px}
 .names span{flex:1 1 0;min-width:0;max-width:74px;text-align:center;overflow:hidden}
