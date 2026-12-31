@@ -49,7 +49,7 @@ After *n* buyers each has paid `floor + (price - floor) / n`.
 
 | Criterion | Where the proof is |
 |---|---|
-| **Working product** | A [live site](https://lumengate.vercel.app) where anyone buys with free test money, and [every contract event counted from the ledger](https://lumengate.vercel.app/lumengate#numbers), each line linking to its transaction. `pytest` runs 51 tests of the shop, the buyer and the contract together on a real one-process Stellar network. |
+| **Working product** | A [live site](https://lumengate.vercel.app) where anyone buys with free test money, and [every contract event counted from the ledger](https://lumengate.vercel.app/lumengate#numbers), each line linking to its transaction. `pytest` runs 53 tests of the shop, the buyer and the contract together on a real one-process Stellar network. |
 | **Innovation** | A web route that opens for the first buyer and gets cheaper for everyone who already paid, with no deadline and a contract that has no owner. The nearest prior work is in [Is this new?](#is-this-new) below; we found no working project with the same combination. |
 | **Market fit** | One shared price for a report, dataset or notes a whole class or team wants, priced in XLM or USDC. Honest about demand: no outside users yet, and [What it does not do](#what-it-does-not-do) lists where it fits and where it does not. |
 | **Code quality** | 29 contract tests incl. a 12,000-step model check to the last stroop and 170 injected faults (156 caught); every past attack kept as a [test](tests/test_attacks.py); [SECURITY.md](SECURITY.md); and GitHub [checks the deployed contract is built from this code](.github/workflows/verify.yml). |
@@ -154,7 +154,11 @@ page makes an ordinary Stellar key from it, in memory only. No new contract and 
 passkeys share the account. A passkey belongs to one site, so each shop gives a buyer another account.
 
 **Selling a PDF.** `Lumengate(links=True, files=Folder("sold"))` or `files=VercelBlob(token)`. The file is encrypted before it is
-stored, and only the sale link leads to it. PDF, PNG and JPG, up to 4 MB.
+stored, and only the sale link leads to it. PDF, PNG and JPG, up to 4 MB. The page shows the file's type, size and SHA-256 before
+anybody pays. They are part of the link, and so of the item's name in the contract: another file would be another item. The shop
+does not deliver a file that no longer matches, and the buyer's browser compares it again.
+
+**Filling a group.** Whoever waits in a group sees how many people are missing and can send them the link from there.
 
 **Numbers from the ledger.** `/lumengate/numbers` counts the contract's events. The shop keeps no count of its own.
 
@@ -208,14 +212,13 @@ and of a parameter given twice only the last one does, as for the route itself.
 ## Is this new?
 
 Group buying is old, and so is paying early buyers back: [US patent 6131085](https://patents.google.com/patent/US6131085) from 2000 and a 2014 paper,
-[Merchant Sharing Theory](https://arxiv.org/pdf/1405.2051), both describe it for digital goods. Earnest already sells reports to a group with refunds, at a
+[Merchant Sharing Theory](https://arxiv.org/pdf/1405.2051), both describe it for digital goods. Others already sell files to a group with refunds, at a
 fixed price with a deadline. Lumengate puts the two together: a group buys at once, the price keeps falling afterwards for everyone who
 already paid, nothing closes, and the contract has no owner. We looked on 30 December 2026 and found no other working version of that
 combination.
 
 | | Sells | The price falls | It closes |
 |---|---|---|---|
-| [Earnest](https://github.com/lxfoundry/earnest402) (Algorand) | A report, or another file | Never. The seats have one price, and all are refunded if they do not fill | At a deadline |
 | [OnlyIf](https://github.com/bardhojorgo22-beep/onlyif) | A shared bill, such as a lift repair | While people join. More people, and some pay less | When it is settled, or at a deadline |
 | [Nestra](https://github.com/jfacundoayala/nestra) | Physical boards | When a full sheet reaches a price step | Yes |
 | [SorobanPool](https://github.com/stellar-setts/stellar-setts-sorobanpool-contracts) | Physical goods | In tiers | At a deadline |
@@ -223,8 +226,7 @@ combination.
 | x402 payments on Stellar | API calls | No group price that we found | |
 | **Lumengate** | **Any web route** | **With every buyer, also for those who already paid** | **Never** |
 
-The idea of pricing a FastAPI route with one decorator comes from [AlgoGate](https://github.com/notlevi911/algogate-sdk). The code here was
-written new, apart from the libraries in [THIRD_PARTY.md](THIRD_PARTY.md).
+The libraries it uses are in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## What it does not do
 
@@ -267,7 +269,7 @@ written new, apart from the libraries in [THIRD_PARTY.md](THIRD_PARTY.md).
 cargo test                                            # 29 contract tests
 rustup target add wasm32v1-none && stellar contract build
 cargo build --manifest-path devnet/Cargo.toml
-pytest                                                # 51 tests of the shop, the buyer and the contract together
+pytest                                                # 53 tests of the shop, the buyer and the contract together
 ```
 
 We also broke the contract on purpose in 170 ways with `cargo mutants`. The tests caught 156 and 9 did not compile. Of the 5 that got

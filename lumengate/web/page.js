@@ -106,6 +106,8 @@
   const each = (n) => Number(terms.floor) + Math.ceil((Number(terms.price) - Number(terms.floor)) / n);
   const fixed = terms.price === terms.floor;
   const goal = fixed ? 0 : Number(offer.extra.goal) || 0;
+  const file = offer.extra.file || null; // for a file: its type, size and fingerprint, fixed in the link
+  let promise = "";
   const GROUP = 20; // how many can wait for one item at a time, as in the contract
   // How many have to buy before nobody pays more than this.
   const needed = (most) => Math.max(1, Math.ceil((Number(terms.price) - Number(terms.floor)) / (most - Number(terms.floor))));
@@ -272,6 +274,10 @@
     $("pay").classList.remove("goal");
     const most = Number(pledge.most), all = needed(most), here = total + group.filter((p) => Number(p.most) >= most).length;
     $("start").hidden = !ready(group, total);
+    // A group fills only when its members bring others.
+    $("gather").hidden = here >= all;
+    $("gather").textContent = `Invite people, ${all - here} more needed`;
+    $("gather").onclick = () => share(`${$("title").textContent}: ${here} of ${all} are in. When ${all} are, everybody gets it for ${money(most)} ${assetCode} or less.`);
     $("pay").hidden = true;
     $("number-label").textContent = "You would pay at most";
     big(most);
@@ -398,6 +404,8 @@
     }
     if (seat && Number(quote.until) && Number(quote.until) < Date.now() / 1000) $("say").replaceChildren("You can have all of it back.");
     $("chart-title").textContent = total ? `${people(total)} bought this` : "Nobody has bought this yet";
+    // Refunds end with the first confirmed delivery. Whoever buys after that has to know it.
+    if (terms.wait) $("promise").textContent = quote.print ? "The first buyers already have it. From here on there are no refunds." : promise;
     $("number-label").textContent = refunded ? "It cost you" : seat ? "It has cost you" : "Price now";
     $("more").hidden = !playMoney || !seat || fixed;
     $("more").textContent = "Send in 3 test buyers";
@@ -584,9 +592,10 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     const print = L.hex(await L.sha256(bytes));
     // What the seller put on the ledger for everybody. Its own word would not be worth much.
     const known = (await chain.quote(terms).catch(() => ({}))).print;
-    if (known) {
-      const same = L.hex(known) === print;
-      $("same").textContent = same ? "Same copy as every buyer" : "Not the copy that others got";
+    const promised = !file || file.sha256 === print;
+    if (known || !promised) {
+      const same = promised && L.hex(known) === print;
+      $("same").textContent = same ? "Same copy as every buyer" : promised ? "Not the copy that others got" : "Not the file that was promised";
       $("same").className = `badge ${same ? "good" : "bad"}`;
     }
     $("pay").hidden = true;
@@ -632,7 +641,15 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
 
   $("cheat").href = cheatUrl;
   $("contract").href = `${data.explorer}/contract/${offer.payTo}`;
-  if (terms.wait) $("promise").textContent = `If nothing comes within ${terms.wait >= 120 ? `${Math.round(terms.wait / 60)} minutes` : `${terms.wait} seconds`} of the first sale, everybody gets everything back.`;
+  promise = !terms.wait ? "" : `If nothing comes within ${terms.wait >= 120 ? `${Math.round(terms.wait / 60)} minutes` : `${terms.wait} seconds`} of the first sale, everybody gets everything back.`;
+  $("promise").textContent = promise;
+  if (file) {
+    const kind = { "application/pdf": "PDF", "image/png": "PNG picture", "image/jpeg": "JPG picture" }[file.type] || "file";
+    $("file-say").textContent = `A ${kind}, ${file.bytes < 1e6 ? `${Math.ceil(file.bytes / 1e3)} KB` : `${(file.bytes / 1e6).toFixed(1)} MB`}. The seller cannot swap it: its fingerprint is part of this link, and your browser checks it when the file arrives. That shows it is the same file, not that it is good.`;
+    $("file-print").textContent = `SHA-256 ${file.sha256.slice(0, 16)}…${file.sha256.slice(-8)}`;
+    $("file-print").title = file.sha256;
+    $("file").hidden = false;
+  }
   $("split").textContent = fixed ? "The payment goes through a contract on Stellar that has no owner."
     : `The seller gets ${money(terms.price)} from the first buyer${Number(terms.floor) ? ` and ${money(terms.floor)} from each later one` : " and nothing after that"}. A contract on Stellar with no owner splits the rest.`;
   $("test").hidden = !playMoney;
@@ -759,14 +776,14 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
   }
   $("wallet").onclick = () => busy("status", async () => { const w = await varial(); await purchase(w.who, w.sign, w.signMessage); });
 
-  $("invite").onclick = async () => {
+  async function share(text) {
     const url = location.origin + data.root + resource;
-    const text = `${$("title").textContent}: ${money(each(count + 1))} ${assetCode} now, and less for everyone with each new buyer.`;
     try {
       if (navigator.share) await navigator.share({ title: $("title").textContent, text, url });
       else { await navigator.clipboard.writeText(url); toast("The link is copied"); }
     } catch { /* closed without sharing */ }
-  };
+  }
+  $("invite").onclick = () => share(`${$("title").textContent}: ${money(each(count + 1))} ${assetCode} now, and less for everyone with each new buyer.`);
 
   $("refund").onclick = () => busy("late-status", async () => {
     say("late-status", "Asking the contract for the money…");

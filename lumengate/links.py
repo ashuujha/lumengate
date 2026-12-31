@@ -37,6 +37,9 @@ class Item:
     preview: str = ""  # a free sample, which everybody sees
     file: str = ""     # where the encrypted file is, when it is a file and not a text
     goal: int = 0      # how many buyers the seller hopes for. The page then offers a group first
+    sha256: str = ""   # for a file: what it was when the link was made. It cannot change afterwards
+    size: int = 0
+    kind: str = ""
 
 
 class Links:
@@ -53,8 +56,8 @@ class Links:
             raise BadLink(f"The free sample can have {LONGEST_SAMPLE} characters.")
         if not title or len(title) > LONGEST_TITLE or not title.isprintable():
             raise BadLink(f"The title needs 1 to {LONGEST_TITLE} characters.")
-        where = self.open_file(file) if file else ""
-        if where:
+        found = self.open_file(file) if file else []
+        if found:
             text = ""
         elif file:
             raise BadLink("The file did not arrive. Choose it again.")
@@ -69,7 +72,7 @@ class Links:
         goal = check_goal(goal, top, low)
         if not StrKey.is_valid_ed25519_public_key(pay_to):
             raise BadLink("That is not a Stellar address. It starts with G and has 56 characters.")
-        body = json.dumps([title, text, top, low, pay_to, preview, goal, where], ensure_ascii=False, separators=(",", ":")).encode()
+        body = json.dumps([title, text, top, low, pay_to, preview, goal, *found], ensure_ascii=False, separators=(",", ":")).encode()
         sealed = base64.urlsafe_b64encode(self._box.encrypt(zlib.compress(body, 9))).decode().rstrip("=")
         if len(sealed) > LONGEST_LINK:
             raise BadLink("That makes the link too long. Shorten the text, or sell a private link to it.")
@@ -83,10 +86,12 @@ class Links:
                 return None  # a second spelling of the same link would be a second item
             # Links from before samples and goals have five parts.
             title, text, price, floor, pay_to, *more = json.loads(zlib.decompress(self._box.decrypt(raw)))
-            preview, goal, file = (*more, *("", 0, "")[len(more):])
+            # Links from before file fingerprints have eight.
+            none = ("", 0, "", "", 0, "")
+            preview, goal, file, sha256, size, kind = (*more, *none[len(more):])
         except (ValueError, CryptoError, zlib.error):
             return None
-        return Item(title, text, price, floor, pay_to, preview, file, goal)
+        return Item(title, text, price, floor, pay_to, preview, file, goal, sha256, size, kind)
 
     # A file goes to the store encrypted. The store never sees what it holds, and the way
     # to it is inside the link, which only this shop can read.
@@ -97,20 +102,25 @@ class Links:
     def unlock(self, body: bytes) -> bytes:
         return self._box.decrypt(body)
 
-    def seal_file(self, where: str) -> str:
-        return base64.urlsafe_b64encode(self._box.encrypt(b"file " + where.encode())).decode()
+    def seal_file(self, where: str, body: bytes) -> str:
+        """What the seller's browser hands back when it makes the link: where the file is, and its
+        fingerprint, size and type. The link holds them, and the link is part of the item's name
+        in the contract. So a seller cannot promise one file and hand out another."""
+        facts = [where, hashlib.sha256(body).hexdigest(), len(body), kind_of(body)]
+        return base64.urlsafe_b64encode(self._box.encrypt(b"file " + json.dumps(facts).encode())).decode()
 
-    def open_file(self, sealed: object) -> str:
+    def open_file(self, sealed: object) -> list:
         try:
             raw = self._box.decrypt(base64.urlsafe_b64decode(str(sealed)))
         except (ValueError, CryptoError):
-            return ""
-        return raw[5:].decode() if raw.startswith(b"file ") else ""
+            return []
+        return json.loads(raw[5:]) if raw.startswith(b"file [") else []
 
     @staticmethod
     def info(item: Item, wait: int) -> dict:
         return {"price": from_stroops(item.price), "floor": from_stroops(item.floor), "asset": "XLM", "wait": wait, "title": item.title,
-                "preview": item.preview, "goal": item.goal}
+                "preview": item.preview, "goal": item.goal,
+                "file": {"sha256": item.sha256, "bytes": item.size, "type": item.kind} if item.sha256 else None}
 
 
 def kind_of(body: bytes) -> str:

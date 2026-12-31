@@ -1,9 +1,11 @@
 """The second round of attacks on ourselves: an agent's money, strange requests, lost memory."""
 import asyncio
 import base64
+import hashlib
 import json
 import random
 import time
+import zlib
 
 import httpx
 import pytest
@@ -273,6 +275,48 @@ def test_a_pdf_is_sold_and_the_store_never_sees_it(shop):
             assert (await shop.http.post("http://shop/lumengate/sell", json={**form, "file": file})).status_code == 400, file
         codes = [(await shop.http.post("http://shop/lumengate/file", content=b"%PDF-1")).status_code for _ in range(42)]
         assert codes[0] == 200 and codes[-1] == 429
+    go(story())
+
+
+def test_a_file_is_fixed_before_anybody_pays(shop):
+    """The offer names the file's type, size and fingerprint, and the link that names the item holds them."""
+    async def story():
+        up = (await shop.http.post("http://shop/lumengate/file", content=PDF)).json()["file"]
+        author = shop.person().public_key
+        form = {"title": "Notes", "text": "", "price": "4", "floor": "1", "pay_to": author, "file": up}
+        made = (await shop.http.post("http://shop/lumengate/sell", json=form)).json()
+        offer = (await shop.http.get(made["url"])).json()["accepts"][0]["extra"]
+        promised = {"sha256": hashlib.sha256(PDF).hexdigest(), "bytes": len(PDF), "type": "application/pdf"}
+        assert offer["file"] == promised and offer["sha256"] is None
+        got = await shop.buyer().get(made["url"])
+        assert hashlib.sha256(got.content).hexdigest() == promised["sha256"]
+        # A text can be short enough to guess from its fingerprint, so a text never shows one.
+        text = (await shop.http.post("http://shop/lumengate/sell", json={**form, "file": "", "text": "yes"})).json()
+        assert (await shop.http.get(text["url"])).json()["accepts"][0]["extra"]["file"] is None
+        # Links from before this still open.
+        old = shop.gate.links
+        body = json.dumps(["Old", "", 4 * STROOPS, 0, author, "", 0, "somewhere"]).encode()
+        sealed = base64.urlsafe_b64encode(old._box.encrypt(zlib.compress(body))).decode().rstrip("=")
+        assert (old.open(sealed).file, old.open(sealed).sha256) == ("somewhere", "")
+    go(story())
+
+
+def test_a_file_that_was_swapped_in_the_store_is_never_delivered(shop):
+    """The seller is not paid for it, and the buyer takes everything back."""
+    async def story():
+        up = (await shop.http.post("http://shop/lumengate/file", content=PDF)).json()["file"]
+        author = shop.person().public_key
+        form = {"title": "Notes", "text": "", "price": "4", "floor": "1", "pay_to": author, "file": up}
+        made = (await shop.http.post("http://shop/lumengate/sell", json=form)).json()
+        for f in shop.gate.files._path.iterdir():
+            f.write_bytes(shop.gate.links.lock(b"%PDF-1.7 something else"))
+        before = await shop.balance(author)
+        b = shop.buyer()
+        answer = await b.get(made["url"])
+        assert answer.status_code == 410 and b"something else" not in answer.content
+        terms = b.bought[0]
+        quote = await shop.chain.quote(terms)
+        assert quote["print"] is None and quote["until"] and await shop.balance(author) == before
     go(story())
 
 

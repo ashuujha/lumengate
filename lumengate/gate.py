@@ -267,6 +267,9 @@ class Lumengate:
                 if not self.files:
                     raise RuntimeError("this link needs Lumengate(files=...)")
                 body = self.links.unlock(await self.files.get(item.file))
+                if item.sha256 and hashlib.sha256(body).hexdigest() != item.sha256:
+                    # Not confirming it leaves the first buyers their refund.
+                    raise NotDelivered("The stored file is not the one that was promised, so it was not delivered.")
                 return Response(body, media_type=kind_of(body))
             return Response(item.text, media_type="text/plain; charset=utf-8")
         return await self._serve(request, resource, self._terms_of(resource, self._link_info(item)), run)
@@ -412,6 +415,8 @@ class Lumengate:
                     "issuer": info["issuer"] if "issuer" in info else self.asset.issuer,
                     "buyers": quote["buyers"], "each": str(quote["each"]),
                     "goal": info.get("goal") or 0, "preview": info.get("preview") or "",
+                    # For a file sold by link: its type, size and SHA-256, fixed when the link was made.
+                    "file": info.get("file"),
                     # The fingerprint of the answer, and its size. Only once it is on the ledger,
                     # which is after delivery. Before that, showing them would give a non-buyer the
                     # hash and exact length of a paid answer, and a short one could be guessed from it.
@@ -492,7 +497,7 @@ class Lumengate:
         body = b"".join(parts)
         kind_of(body)
         self._uploads.append(now)
-        return JSONResponse({"file": self.links.seal_file(await self.files.put(self.links.lock(body)))})
+        return JSONResponse({"file": self.links.seal_file(await self.files.put(self.links.lock(body)), body)})
 
     async def _make_link(self, request: Request) -> Response:
         body = b""
