@@ -218,6 +218,9 @@ US patent 6131085 describes a form of the first. We found no other project that 
 | x402 payments on Stellar | API calls | No group price that we found | |
 | **Lumengate** | **Any web route** | **With every buyer, also for those who already paid** | **Never** |
 
+The idea of pricing a FastAPI route with one decorator comes from [AlgoGate](https://github.com/notlevi911/algogate-sdk). The code here was
+written new, apart from the libraries in [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ## What it does not do
 
 - **The contract knows that something was delivered, not that it is good.** A seller can deliver rubbish on time and be paid. The
