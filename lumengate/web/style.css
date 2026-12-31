@@ -97,6 +97,8 @@ td a{white-space:nowrap}
 .title p{margin-top:6px}
 .split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
 .split>*{min-width:0}
+/* a gap, not margins: a hidden card above must not push the next one down */
+.split>div{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-content:start}.split>div>.card{margin-top:0}
 .side{position:sticky;top:88px}
 .side button{margin-top:10px}
 .side .big+p{margin-top:10px}
