@@ -108,6 +108,7 @@
   const goal = fixed ? 0 : Number(offer.extra.goal) || 0;
   const file = offer.extra.file || null; // for a file: its type, size and fingerprint, fixed in the link
   let promise = "";
+  const size = (n) => (n < 1e6 ? `${Math.ceil(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`);
   const GROUP = 20; // how many can wait for one item at a time, as in the contract
   // How many have to buy before nobody pays more than this.
   const needed = (most) => Math.max(1, Math.ceil((Number(terms.price) - Number(terms.floor)) / (most - Number(terms.floor))));
@@ -586,7 +587,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
     else {
       const end = { "application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg" }[type.split(";")[0]];
       const name = end ? `${$("title").textContent.replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/ +/g, " ").trim() || "file"}.${end}` : resource.split("?")[0].split("/").pop() || "file";
-      box.replaceChildren(make("p", { className: "soft filename", textContent: `${name}, ${(bytes.byteLength / 1e6).toFixed(bytes.byteLength < 1e5 ? 3 : 1)} MB` }),
+      box.replaceChildren(make("p", { className: "soft filename", textContent: `${name}, ${size(bytes.byteLength)}` }),
         make("a", { className: "button", href: URL.createObjectURL(new Blob([bytes], { type })), download: name, textContent: "Save the file" }));
     }
     const print = L.hex(await L.sha256(bytes));
@@ -598,7 +599,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
       $("same").textContent = same ? "Same copy as every buyer" : promised ? "Not the copy that others got" : "Not the file that was promised";
       $("same").className = `badge ${same ? "good" : "bad"}`;
     }
-    $("pay").hidden = true;
+    $("pay").hidden = $("file").hidden = true;
     $("got").hidden = false;
     opened = true;
     await refresh();
@@ -645,7 +646,7 @@ await tell(`Done. The first buyer went from ${money(terms.price)} to ${money(eac
   $("promise").textContent = promise;
   if (file) {
     const kind = { "application/pdf": "PDF", "image/png": "PNG picture", "image/jpeg": "JPG picture" }[file.type] || "file";
-    $("file-say").textContent = `A ${kind}, ${file.bytes < 1e6 ? `${Math.ceil(file.bytes / 1e3)} KB` : `${(file.bytes / 1e6).toFixed(1)} MB`}. The seller cannot swap it: its fingerprint is part of this link, and your browser checks it when the file arrives. That shows it is the same file, not that it is good.`;
+    $("file-say").textContent = `A ${kind}, ${size(file.bytes)}. The seller cannot swap it: its fingerprint is part of this link, and your browser checks it when the file arrives. That shows it is the same file, not that it is good.`;
     $("file-print").textContent = `SHA-256 ${file.sha256.slice(0, 16)}…${file.sha256.slice(-8)}`;
     $("file-print").title = file.sha256;
     $("file").hidden = false;
