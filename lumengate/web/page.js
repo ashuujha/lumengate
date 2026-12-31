@@ -405,7 +405,7 @@
     if (seat && Number(quote.until) && Number(quote.until) < Date.now() / 1000) $("say").replaceChildren("You can have all of it back.");
     $("chart-title").textContent = total ? `${people(total)} bought this` : "Nobody has bought this yet";
     // Refunds end with the first confirmed delivery. Whoever buys after that has to know it.
-    if (terms.wait) $("promise").textContent = quote.print ? "The first buyers already have it. From here on there are no refunds." : promise;
+    if (terms.wait) $("promise").textContent = quote.print ? "The first delivery is confirmed, so there are no refunds any more." : promise;
     $("number-label").textContent = refunded ? "It cost you" : seat ? "It has cost you" : "Price now";
     $("more").hidden = !playMoney || !seat || fixed;
     $("more").textContent = "Send in 3 test buyers";
