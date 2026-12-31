@@ -207,11 +207,16 @@ and of a parameter given twice only the last one does, as for the route itself.
 
 ## Is this new?
 
-We looked on 30 December 2026. Neither paying early buyers back nor buying in a group is a new idea:
-US patent 6131085 describes a form of the first. We found no other project that does both for web pages, without a deadline.
+Group buying is old, and so is paying early buyers back: [US patent 6131085](https://patents.google.com/patent/US6131085) from 2000 and a 2014 paper,
+[Merchant Sharing Theory](https://arxiv.org/pdf/1405.2051), both describe it for digital goods. Earnest already sells reports to a group with refunds, at a
+fixed price with a deadline. Lumengate puts the two together: a group buys at once, the price keeps falling afterwards for everyone who
+already paid, nothing closes, and the contract has no owner. We looked on 30 December 2026 and found no other working version of that
+combination.
 
 | | Sells | The price falls | It closes |
 |---|---|---|---|
+| [Earnest](https://github.com/lxfoundry/earnest402) (Algorand) | A report, or another file | Never. The seats have one price, and all are refunded if they do not fill | At a deadline |
+| [OnlyIf](https://github.com/bardhojorgo22-beep/onlyif) | A shared bill, such as a lift repair | While people join. More people, and some pay less | When it is settled, or at a deadline |
 | [Nestra](https://github.com/jfacundoayala/nestra) | Physical boards | When a full sheet reaches a price step | Yes |
 | [SorobanPool](https://github.com/stellar-setts/stellar-setts-sorobanpool-contracts) | Physical goods | In tiers | At a deadline |
 | [quorum402](https://github.com/lxfoundry/quorum402) (Hedera) | A web resource | Never, and nothing opens until enough people paid | At a deadline |
